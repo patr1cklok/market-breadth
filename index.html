@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Market Pulse</title>
-<meta name="description" content="Market breadth, macro regime, ETF screens and industry RS — the Market Pulse tab, sized for iPhone.">
+<meta name="description" content="Market breadth, macro regime, ETF screens, industry RS, and the US econ/earnings calendar — sized for iPhone.">
 <meta name="theme-color" content="#080A0D">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -13,16 +13,22 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Pulse">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
 </head>
 <body>
 
 <header class="topbar">
-  <div>
-    <h1>Market Pulse</h1>
-    <div id="asof" class="asof">Loading…</div>
+  <div class="topbar-row">
+    <div>
+      <h1 id="title">Market Pulse</h1>
+      <div id="asof" class="asof">Loading…</div>
+    </div>
+    <button id="refresh" class="refresh" data-act="refresh" aria-label="Reload latest data">⟳</button>
   </div>
-  <button id="refresh" class="refresh" data-act="refresh" aria-label="Reload latest data">⟳</button>
+  <nav class="mainnav" aria-label="Sections">
+    <button class="nav-btn on" data-tab="pulse">Market Pulse</button>
+    <button class="nav-btn" data-tab="news">News &amp; ER</button>
+  </nav>
 </header>
 
 <main id="app" class="bento" aria-live="polite">
@@ -38,10 +44,10 @@
     phone. Fresh numbers: <code>python pwa/export_data.py</code>, then republish the
     <code>pwa/</code> folder.
   </p>
-  <p>Same sources as the Market Pulse tab · market data only, no positions.</p>
+  <p>Same sources as the Market Pulse / News &amp; ER tabs · market data only, no positions.</p>
 </footer>
 
 <noscript><p style="padding:16px;color:#EAECEF">JavaScript is required.</p></noscript>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

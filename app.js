@@ -23,12 +23,17 @@ const METRICS = [
 ];
 
 const state = {
+  tab: location.hash === '#news' ? 'news' : 'pulse',
   rrg: 0,
   strength: 'daily',
   etf: 'daily',
   themeAll: false,
   indAll: { hk: false, us: false },
   indQ: { hk: '', us: '' },
+  newsWeek: 'this',
+  newsKey: true,
+  newsHide5: true,
+  headlinesAll: false,
 };
 
 let DATA = null;
@@ -382,14 +387,145 @@ function applyFilter(m) {
   if (more) more.hidden = !!q;
 }
 
-function render() {
-  const app = $('#app');
-  if (!DATA) {
-    app.innerHTML = `<section class="card err">No data yet. Run
-      <code>python pwa/export_data.py</code>, republish, then tap ⟳.</section>`;
-    return;
+/* ── News & ER ───────────────────────────────────────────── */
+
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseISO = (s) => new Date(`${s}T00:00:00`);
+const todayISO = () => isoDate(new Date());
+
+function weekdays(start, end) {
+  const out = [];
+  const d = parseISO(start), last = parseISO(end);
+  while (d <= last) {
+    const wd = d.getDay();
+    if (wd >= 1 && wd <= 5) out.push(isoDate(d));
+    d.setDate(d.getDate() + 1);
   }
-  const s = DATA.sections || {};
+  return out;
+}
+
+function fmtDay(iso) {
+  return parseISO(iso).toLocaleDateString('en-GB',
+    { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function shortRange(w) {
+  const a = parseISO(w.start), b = parseISO(w.end);
+  return `${a.getDate()}–${b.getDate()} ${b.toLocaleDateString('en-GB', { month: 'short' })}`;
+}
+
+function fmtNewsDate(h) {
+  const s = parseISO(h.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return h.time ? `${s} ${h.time}` : s;
+}
+
+const newsWeek = (n) => n.weeks.find((w) => w.key === state.newsWeek) || n.weeks[0];
+const inWeek = (d, w) => d >= w.start && d <= w.end;
+
+function newsHero(n) {
+  const w = newsWeek(n);
+  const econAll = n.econ.filter((e) => inWeek(e.date, w));
+  const erAll = n.er.filter((e) => inWeek(e.date, w));
+  const econ = econAll.filter((e) => !state.newsKey || e.key);
+  const er = erAll.filter((e) => !state.newsHide5 || !e.five);
+  const errs = [n.errors && n.errors.econ, n.errors && n.errors.er].filter(Boolean);
+  const count = (shown, total) => `${shown}${shown !== total ? `<em> / ${total}</em>` : ''}`;
+
+  const seg = n.weeks.map((x) =>
+    `<button class="seg-btn${x.key === state.newsWeek ? ' on' : ''}" data-act="week" data-v="${x.key}">
+      ${esc(x.label)}<small>${esc(shortRange(x))}</small></button>`).join('');
+
+  return card('span2', head('News & Earnings', (n.as_of || '').slice(0, 10)) + `
+    <div class="seg">${seg}</div>
+    <div class="news-stats">
+      <div class="nstat"><span>Economic</span><b>${count(econ.length, econAll.length)}</b></div>
+      <div class="nstat"><span>Earnings</span><b>${count(er.length, erAll.length)}</b></div>
+      <div class="nstat"><span>Headlines</span><b>${n.headlines.length}</b></div>
+    </div>
+    <div class="toggles">
+      <button class="toggle${state.newsKey ? ' on' : ''}" data-act="news-key">Key econ only</button>
+      <button class="toggle${state.newsHide5 ? ' on' : ''}" data-act="news-hide5">Hide 5-letter</button>
+    </div>
+    ${errs.length ? `<div class="nnote">${esc(errs.join(' · '))}</div>` : ''}
+    ${n.errors && n.errors.headlines ? `<div class="nnote">Headlines: ${esc(n.errors.headlines)}</div>` : ''}`);
+}
+
+function headlinesCard(n) {
+  const all = state.headlinesAll;
+  const rows = n.headlines.slice(0, all ? 999 : 10).map((h) => `
+    <a class="hl" href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">
+      <span class="hl-title">${esc(h.title)}</span>
+      <span class="hl-meta">${esc(h.source || '—')} · ${esc(fmtNewsDate(h))}</span>
+    </a>`).join('');
+  const more = (!all && n.headlines.length > 10)
+    ? `<button class="more" data-act="news-all">Show all ${n.headlines.length} headlines</button>` : '';
+  return card('span2', head('Headlines', 'last 7 days') +
+    (rows || '<div class="empty">No headlines available.</div>') + more);
+}
+
+function econRow(e) {
+  const vals = [];
+  if (e.previous) vals.push(`Prev ${esc(e.previous)}`);
+  if (e.consensus) vals.push(`Est ${esc(e.consensus)}`);
+  if (e.actual) vals.push(`<b>Act ${esc(e.actual)}</b>`);
+  return `<div class="ev-row">
+    <span class="ev-time">${esc(e.time || '')}</span>
+    <div class="ev-main"><span class="ev-title">${esc(e.title)}</span>
+      ${vals.length ? `<span class="ev-vals">${vals.join(' · ')}</span>` : ''}</div>
+  </div>`;
+}
+
+function erRow(e) {
+  const react = e.reaction != null
+    ? `<span class="react ${cls(e.reaction)}">${pct(e.reaction)}${e.live ? '<i>live</i>' : ''}</span>`
+    : (e.date <= todayISO() ? '<span class="react flat">pending</span>' : '');
+  const eps = [];
+  const money = (v) => `${v < 0 ? '-$' : '$'}${Math.abs(v).toFixed(2)}`;
+  if (e.eps_est != null) eps.push(`Est ${money(e.eps_est)}`);
+  if (e.eps_act != null) eps.push(`Act ${money(e.eps_act)}`);
+  const beat = e.beat === 1 ? '<i class="beat pos">Beat</i>'
+    : e.beat === -1 ? '<i class="beat neg">Miss</i>'
+    : e.beat === 0 ? '<i class="beat">Met</i>' : '';
+  return `<div class="er-row">
+    <div class="er-top"><b>${esc(e.symbol)}</b><span class="er-name">${esc(e.name)}</span>${react}</div>
+    <div class="er-meta"><span class="pub">${esc(e.pub)}</span>
+      ${eps.length ? `<span class="eps">${eps.join(' · ')}</span>` : ''}${beat}</div>
+  </div>`;
+}
+
+function dayCards(n) {
+  const w = newsWeek(n);
+  const today = todayISO();
+  return weekdays(w.start, w.end).map((d) => {
+    const econ = n.econ.filter((e) => e.date === d && (!state.newsKey || e.key));
+    const er = n.er.filter((e) => e.date === d && (!state.newsHide5 || !e.five));
+    const body = [];
+    if (econ.length) body.push('<div class="day-label">Economic</div>', ...econ.map(econRow));
+    if (er.length) body.push('<div class="day-label">Earnings</div>', ...er.map(erRow));
+    const isToday = d === today;
+    return card(`span2 day-card${isToday ? ' today' : ''}`, `
+      <div class="day-head"><span class="day-name">${esc(fmtDay(d))}</span>
+        ${isToday ? '<span class="today-badge">TODAY</span>' : ''}</div>
+      ${body.length ? body.join('') : '<div class="empty">No events.</div>'}`);
+  }).join('');
+}
+
+function renderNews(s) {
+  const n = s.news;
+  if (!n) return '<section class="card err span2">News & ER data is missing — republish after a successful export.</section>';
+  return newsHero(n) + dayCards(n) + headlinesCard(n);
+}
+
+/* ── render / filters ────────────────────────────────────── */
+
+function setActiveTab() {
+  document.querySelectorAll('.nav-btn').forEach((b) =>
+    b.classList.toggle('on', b.dataset.tab === state.tab));
+  $('#title').textContent = state.tab === 'news' ? 'News & ER' : 'Market Pulse';
+  document.title = state.tab === 'news' ? 'News & ER · Market Pulse' : 'Market Pulse';
+}
+
+function renderPulse(s) {
   const parts = [];
   if (s.rrg) parts.push(rrgCard(s.rrg));
   if (s.breadth) {
@@ -408,10 +544,25 @@ function render() {
     parts.push(industryCard('hk', s.industry.hk));
     parts.push(industryCard('us', s.industry.us));
   }
+  return parts.join('');
+}
+
+function render() {
+  setActiveTab();
+  const app = $('#app');
+  if (!DATA) {
+    app.innerHTML = `<section class="card err">No data yet. Run
+      <code>python pwa/export_data.py</code>, republish, then tap ⟳.</section>`;
+    return;
+  }
+  const s = DATA.sections || {};
   const failed = Object.entries(s).filter(([, v]) => v && v.ok === false).map(([k]) => k);
-  app.innerHTML = parts.join('') || '<section class="card err">data.json has no sections.</section>';
-  applyFilter('hk');
-  applyFilter('us');
+  const html = state.tab === 'news' ? renderNews(s) : renderPulse(s);
+  app.innerHTML = html || '<section class="card err">data.json has no sections.</section>';
+  if (state.tab === 'pulse') {
+    applyFilter('hk');
+    applyFilter('us');
+  }
   if (failed.length) {
     app.insertAdjacentHTML('afterbegin',
       `<section class="card err span2">Stale section: ${esc(failed.join(', '))} — the export kept the previous copy.</section>`);
@@ -465,6 +616,15 @@ async function load() {
 }
 
 document.addEventListener('click', (ev) => {
+  const nav = ev.target.closest('[data-tab]');
+  if (nav) {
+    state.tab = nav.dataset.tab;
+    history.replaceState(null, '', state.tab === 'news' ? '#news' : '#pulse');
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+
   const b = ev.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
@@ -478,6 +638,10 @@ document.addEventListener('click', (ev) => {
     state.indAll[m] = !state.indAll[m];
     render();
   }
+  else if (act === 'week') { state.newsWeek = b.dataset.v; render(); }
+  else if (act === 'news-key') { state.newsKey = !state.newsKey; render(); }
+  else if (act === 'news-hide5') { state.newsHide5 = !state.newsHide5; render(); }
+  else if (act === 'news-all') { state.headlinesAll = true; render(); }
 });
 
 document.addEventListener('input', (ev) => {

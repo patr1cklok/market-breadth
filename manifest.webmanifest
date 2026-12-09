@@ -1,7 +1,7 @@
 {
   "name": "Market Pulse",
   "short_name": "Pulse",
-  "description": "Market breadth, macro regime, ETF screens and industry RS",
+  "description": "Market breadth, macro regime, ETF screens, industry RS and the econ/earnings calendar",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
