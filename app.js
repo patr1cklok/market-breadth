@@ -4,11 +4,11 @@
 
 'use strict';
 
-const GREEN = '#00E676';
-const RED = '#FF5252';
-const BLUE = '#4C8BF5';
-const AMBER = '#F0B90B';
-const SURFACE = '#11151B';
+const GREEN = '#3fb950';
+const RED = '#f85149';
+const BLUE = '#58a6ff';
+const AMBER = '#d29922';
+const SURFACE = '#161b22';
 
 const QUADS = [
   { key: 'Leading', label: 'Leading', cls: 'q-leading' },
@@ -55,8 +55,15 @@ const pct = (v, nd = 2) => (v == null ? '—' : signed(v, nd) + '%');
 const num = (v, nd = 0) => (v == null ? '—'
   : Number(v).toLocaleString('en-US', { minimumFractionDigits: nd, maximumFractionDigits: nd }));
 
+const CARD_ICON = `<span class="card-icon" aria-hidden="true">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+    stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 16.5 8 11l3.5 3.5L21 5"/>
+    <path d="M15.5 5H21v5.5"/>
+  </svg></span>`;
+
 const head = (k, meta = '') =>
-  `<div class="card-head"><span class="k">${esc(k)}</span>${meta ? `<span class="asof">${esc(meta)}</span>` : ''}</div>`;
+  `<div class="card-head">${CARD_ICON}<span class="k">${esc(k)}</span>${meta ? `<span class="asof">${esc(meta)}</span>` : ''}</div>`;
 const card = (extra, body) => `<section class="card ${extra}">${body}</section>`;
 
 function spark(points, color, opts = {}) {
@@ -176,8 +183,11 @@ function breadthCard(mk, b) {
     <span class="b-val ${cls(r.latest)}">${signed(r.latest, 0)}</span>
   </div>`).join('');
   const stamp = String(b.timestamp || '').replace(/\/\d{4}/, '');  // drop the year
-  return card('', head(`Breadth · ${mk.toUpperCase()}`, stamp) +
-    `<div class="b-sub">Cumulative up − down · last 52 snapshots</div>${rows}`);
+  const sub = ['Cumulative up − down'];
+  if (stamp) sub.push(stamp);
+  sub.push('last 52 snapshots');
+  return card('', head(`Breadth · ${mk.toUpperCase()}`) +
+    `<div class="b-sub">${esc(sub.join(' · '))}</div>${rows}`);
 }
 
 function maCard(b) {
@@ -724,10 +734,22 @@ document.addEventListener('input', (ev) => {
   applyFilter(m);
 });
 
-if (!(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone)) {
-  const hint = $('#install');
-  if (hint) hint.hidden = false;
-}
+(function initInstallTip() {
+  const tip = document.getElementById('installTip');
+  const close = document.getElementById('installTipClose');
+  if (!tip) return;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('pulse.installDismissed') === '1'; } catch (e) {}
+  if (!standalone && !dismissed) tip.hidden = false;
+  if (close) {
+    close.addEventListener('click', () => {
+      tip.hidden = true;
+      try { localStorage.setItem('pulse.installDismissed', '1'); } catch (e) {}
+    });
+  }
+})();
 
 if ('serviceWorker' in navigator &&
     (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
