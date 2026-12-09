@@ -254,6 +254,17 @@ function sectorBreadthCard(sb) {
   const meta = `${etf.covered} of ${etf.count} holdings · ${etf.source}`
     + (sb.holdings_as_of ? ` · as of ${sb.holdings_as_of}` : '');
 
+  const allRows = [...sb.etfs]
+    .sort((a, b) => (b.latest.a21 ?? -1) - (a.latest.a21 ?? -1))
+    .map((e) => `<tr class="${e.ticker === etf.ticker ? 'sel' : ''}">
+      <td>${esc(e.ticker)}</td>
+      <td class="${e.latest.a21 == null ? '' : e.latest.a21 >= 50 ? 'pos' : 'neg'}">${pct1(e.latest.a21)}</td>
+      <td class="${e.latest.a50 == null ? '' : e.latest.a50 >= 50 ? 'pos' : 'neg'}">${pct1(e.latest.a50)}</td>
+      <td>${e.covered}/${e.count}</td></tr>`).join('');
+  const allTable = `<div class="sbt"><div class="sbt-head">All sectors</div>
+    <table><tr><th>ETF</th><th>EMA21</th><th>EMA50</th><th>Holdings</th></tr>
+    ${allRows}</table></div>`;
+
   const seg = sb.etfs.map((e) =>
     `<button class="seg-btn${e.ticker === etf.ticker ? ' on' : ''}"
       data-act="sector-breadth" data-v="${e.ticker}">${e.ticker}</button>`).join('');
@@ -267,6 +278,7 @@ function sectorBreadthCard(sb) {
     </div>
     ${chart}
     <div class="sb-meta${srcCls}">Equal-weight % of holdings above each EMA · ${esc(meta)}</div>
+    ${allTable}
     <details class="tv"><summary>Weekly values</summary><div class="tv-scroll"><table>
       <tr><th>Date</th><th>EMA21</th><th>EMA50</th></tr>${table}</table></div></details>`);
 }
