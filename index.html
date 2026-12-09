@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Market Pulse</title>
+<meta name="description" content="Market breadth, macro regime, ETF screens and industry RS — the Market Pulse tab, sized for iPhone.">
+<meta name="theme-color" content="#080A0D">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pulse">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+
+<header class="topbar">
+  <div>
+    <h1>Market Pulse</h1>
+    <div id="asof" class="asof">Loading…</div>
+  </div>
+  <button id="refresh" class="refresh" data-act="refresh" aria-label="Reload latest data">⟳</button>
+</header>
+
+<main id="app" class="bento" aria-live="polite">
+  <section class="card span2"><div class="empty">Loading…</div></section>
+</main>
+
+<footer>
+  <div id="install" class="install" hidden>
+    Install on iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>.
+  </div>
+  <p>
+    ⟳ reloads the latest published <code>data.json</code> — it does not recompute on the
+    phone. Fresh numbers: <code>python pwa/export_data.py</code>, then republish the
+    <code>pwa/</code> folder.
+  </p>
+  <p>Same sources as the Market Pulse tab · market data only, no positions.</p>
+</footer>
+
+<noscript><p style="padding:16px;color:#EAECEF">JavaScript is required.</p></noscript>
+<script src="app.js?v=1"></script>
+</body>
+</html>
