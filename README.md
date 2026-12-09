@@ -7,8 +7,9 @@ Open **https://patr1cklok.github.io/market-breadth/** in Safari, then
 **Share → Add to Home Screen**.
 
 - Two top-menu sections:
-  - **Market Pulse** — RRG quadrants, HK/US breadth, economic quadrants, macro
-    data, market strength, sector/theme ETFs, HK/US industry RS.
+  - **Market Pulse** — RRG quadrants, HK/US breadth, sector-ETF EMA21/50
+    breadth, economic quadrants, macro data, market strength, sector/theme
+    ETFs, HK/US industry RS.
   - **News & ER** — this/next week US economic events and earnings, EPS and
     reaction %.
 - Static files only; `data.json` is regenerated from a private dashboard and

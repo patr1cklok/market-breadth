@@ -30,6 +30,7 @@ const state = {
   themeAll: false,
   indAll: { hk: false, us: false },
   indQ: { hk: '', us: '' },
+  sectorBreadth: 'XLK',
   newsWeek: 'this',
   newsKey: true,
   newsHide5: true,
@@ -189,6 +190,85 @@ function maCard(b) {
   </div>`).join('');
   return card('span2', head('Breadth · moving averages', '% above EMA') +
     `<div class="ma-grid">${tiles}</div>`);
+}
+
+function sectorBreadthCard(sb) {
+  const etf = sb.etfs.find((e) => e.ticker === state.sectorBreadth) || sb.etfs[0];
+  if (!etf) return '';
+  const n = sb.dates.length;
+  const W = 340, H = 172, L = 26, R = 8, T = 10, B = 22;
+  const x = (i) => L + i * (W - L - R) / Math.max(1, n - 1);
+  const y = (v) => T + (100 - v) * (H - T - B) / 100;
+
+  const path = (arr) => {
+    let d = '', pen = false;
+    arr.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+      pen = true;
+    });
+    return d;
+  };
+  const endDot = (arr, color) => {
+    for (let i = arr.length - 1; i >= 0; i -= 1) {
+      if (arr[i] == null) continue;
+      return `<circle cx="${x(i).toFixed(1)}" cy="${y(arr[i]).toFixed(1)}" r="3"
+        fill="${color}" stroke="${SURFACE}" stroke-width="1.5"/>`;
+    }
+    return '';
+  };
+
+  const grid = [0, 50, 100].map((v) => `
+    <line class="grid" x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}"/>
+    <text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join('');
+
+  const tickIx = [...new Set([0, Math.round((n - 1) / 3),
+    Math.round(2 * (n - 1) / 3), n - 1])];
+  const tick = (iso) => {
+    const d = parseISO(iso);
+    return `${d.toLocaleDateString('en-GB', { month: 'short' })} '${String(d.getFullYear()).slice(2)}`;
+  };
+  const xlabels = tickIx.map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}"
+    text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${tick(sb.dates[i])}</text>`).join('');
+
+  const chart = `<div class="chart-wrap"><svg class="sb-chart" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="${esc(etf.name)} percent of holdings above EMA21 and EMA50, last ${n} sessions">
+    ${grid}${xlabels}
+    <path d="${path(etf.a21)}" fill="none" stroke="${BLUE}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${path(etf.a50)}" fill="none" stroke="${AMBER}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    ${endDot(etf.a21, BLUE)}${endDot(etf.a50, AMBER)}
+  </svg></div>`;
+
+  const step = Math.max(1, Math.floor(n / 12));
+  const idx = [];
+  for (let i = 0; i < n; i += step) idx.push(i);
+  if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+  const table = idx.map((i) => `<tr><td>${sb.dates[i]}</td>
+    <td>${etf.a21[i] == null ? '—' : etf.a21[i].toFixed(1) + '%'}</td>
+    <td>${etf.a50[i] == null ? '—' : etf.a50[i].toFixed(1) + '%'}</td></tr>`).join('');
+
+  const pct1 = (v) => (v == null ? '—' : v.toFixed(1) + '%');
+  const srcCls = etf.source === 'SSGA' ? '' : ' warn';
+  const meta = `${etf.covered} of ${etf.count} holdings · ${etf.source}`
+    + (sb.holdings_as_of ? ` · as of ${sb.holdings_as_of}` : '');
+
+  const seg = sb.etfs.map((e) =>
+    `<button class="seg-btn${e.ticker === etf.ticker ? ' on' : ''}"
+      data-act="sector-breadth" data-v="${e.ticker}">${e.ticker}</button>`).join('');
+
+  return card('span2', head('Sector ETF breadth', sb.as_of) + `
+    <div class="seg sb-seg">${seg}</div>
+    <div class="sb-title"><b>${esc(etf.ticker)}</b> · ${esc((etf.name.split(' | ')[1] || ''))}</div>
+    <div class="sb-stats">
+      <div><i style="background:${BLUE}"></i><span>EMA21</span><b>${pct1(etf.latest.a21)}</b></div>
+      <div><i style="background:${AMBER}"></i><span>EMA50</span><b>${pct1(etf.latest.a50)}</b></div>
+    </div>
+    ${chart}
+    <div class="sb-meta${srcCls}">Equal-weight % of holdings above each EMA · ${esc(meta)}</div>
+    <details class="tv"><summary>Weekly values</summary><div class="tv-scroll"><table>
+      <tr><th>Date</th><th>EMA21</th><th>EMA50</th></tr>${table}</table></div></details>`);
 }
 
 function econCard(e) {
@@ -512,6 +592,7 @@ function renderPulse(s) {
     parts.push(breadthCard('us', s.breadth));
     parts.push(maCard(s.breadth));
   }
+  if (s.sector_breadth) parts.push(sectorBreadthCard(s.sector_breadth));
   if (s.econ) {
     parts.push(econCard(s.econ));
     parts.push(macroCard(s.econ));
@@ -617,6 +698,7 @@ document.addEventListener('click', (ev) => {
     state.indAll[m] = !state.indAll[m];
     render();
   }
+  else if (act === 'sector-breadth') { state.sectorBreadth = b.dataset.v; render(); }
   else if (act === 'week') { state.newsWeek = b.dataset.v; render(); }
   else if (act === 'news-key') { state.newsKey = !state.newsKey; render(); }
   else if (act === 'news-hide5') { state.newsHide5 = !state.newsHide5; render(); }
