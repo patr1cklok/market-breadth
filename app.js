@@ -33,7 +33,6 @@ const state = {
   newsWeek: 'this',
   newsKey: true,
   newsHide5: true,
-  headlinesAll: false,
 };
 
 let DATA = null;
@@ -414,11 +413,6 @@ function shortRange(w) {
   return `${a.getDate()}–${b.getDate()} ${b.toLocaleDateString('en-GB', { month: 'short' })}`;
 }
 
-function fmtNewsDate(h) {
-  const s = parseISO(h.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return h.time ? `${s} ${h.time}` : s;
-}
-
 const newsWeek = (n) => n.weeks.find((w) => w.key === state.newsWeek) || n.weeks[0];
 const inWeek = (d, w) => d >= w.start && d <= w.end;
 
@@ -440,27 +434,12 @@ function newsHero(n) {
     <div class="news-stats">
       <div class="nstat"><span>Economic</span><b>${count(econ.length, econAll.length)}</b></div>
       <div class="nstat"><span>Earnings</span><b>${count(er.length, erAll.length)}</b></div>
-      <div class="nstat"><span>Headlines</span><b>${n.headlines.length}</b></div>
     </div>
     <div class="toggles">
       <button class="toggle${state.newsKey ? ' on' : ''}" data-act="news-key">Key econ only</button>
       <button class="toggle${state.newsHide5 ? ' on' : ''}" data-act="news-hide5">Hide 5-letter</button>
     </div>
-    ${errs.length ? `<div class="nnote">${esc(errs.join(' · '))}</div>` : ''}
-    ${n.errors && n.errors.headlines ? `<div class="nnote">Headlines: ${esc(n.errors.headlines)}</div>` : ''}`);
-}
-
-function headlinesCard(n) {
-  const all = state.headlinesAll;
-  const rows = n.headlines.slice(0, all ? 999 : 10).map((h) => `
-    <a class="hl" href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">
-      <span class="hl-title">${esc(h.title)}</span>
-      <span class="hl-meta">${esc(h.source || '—')} · ${esc(fmtNewsDate(h))}</span>
-    </a>`).join('');
-  const more = (!all && n.headlines.length > 10)
-    ? `<button class="more" data-act="news-all">Show all ${n.headlines.length} headlines</button>` : '';
-  return card('span2', head('Headlines', 'last 7 days') +
-    (rows || '<div class="empty">No headlines available.</div>') + more);
+    ${errs.length ? `<div class="nnote">${esc(errs.join(' · '))}</div>` : ''}`);
 }
 
 function econRow(e) {
@@ -513,7 +492,7 @@ function dayCards(n) {
 function renderNews(s) {
   const n = s.news;
   if (!n) return '<section class="card err span2">News & ER data is missing — republish after a successful export.</section>';
-  return newsHero(n) + dayCards(n) + headlinesCard(n);
+  return newsHero(n) + dayCards(n);
 }
 
 /* ── render / filters ────────────────────────────────────── */
@@ -641,7 +620,6 @@ document.addEventListener('click', (ev) => {
   else if (act === 'week') { state.newsWeek = b.dataset.v; render(); }
   else if (act === 'news-key') { state.newsKey = !state.newsKey; render(); }
   else if (act === 'news-hide5') { state.newsHide5 = !state.newsHide5; render(); }
-  else if (act === 'news-all') { state.headlinesAll = true; render(); }
 });
 
 document.addEventListener('input', (ev) => {
