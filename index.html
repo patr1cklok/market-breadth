@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Market Pulse</title>
-<meta name="description" content="Market breadth, macro regime, ETF screens, industry RS, and the US econ/earnings calendar — sized for iPhone.">
+<meta name="description" content="Market breadth, macro regime, ETF screens, industry RS, the US econ/earnings calendar, trading dashboard, report and open positions — sized for iPhone.">
 <meta name="theme-color" content="#0d1117">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
 
@@ -40,8 +40,11 @@
     </div>
   </div>
   <nav class="mainnav" aria-label="Sections">
-    <button class="nav-btn on" data-tab="pulse">Market Pulse</button>
-    <button class="nav-btn" data-tab="news">News &amp; ER</button>
+    <button class="nav-btn on" data-tab="pulse">Pulse</button>
+    <button class="nav-btn" data-tab="news">News</button>
+    <button class="nav-btn" data-tab="dashboard">Dash</button>
+    <button class="nav-btn" data-tab="report">Report</button>
+    <button class="nav-btn" data-tab="positions">Open</button>
   </nav>
 </header>
 
@@ -75,10 +78,10 @@
     ⟳ reloads the latest published <code>data.json</code> — it does not recompute on the
     phone.
   </p>
-  <p>Same sources as the Market Pulse / News &amp; ER tabs · market data only, no positions.</p>
+  <p>Dashboard, Report and Open Positions are encrypted — enter the passcode once per phone.</p>
 </footer>
 
 <noscript><p style="padding:16px;color:#e6edf3">JavaScript is required.</p></noscript>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

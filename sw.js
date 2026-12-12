@@ -1,9 +1,9 @@
 /* App-shell cache + network-first data.json.
    A stale shell is harmless; stale prices are labelled by the header timestamp. */
 
-const VER = 'market-pulse-v8';
+const VER = 'market-pulse-v9';
 const SHELL = [
-  './', './index.html', './app.css?v=7', './app.js?v=7',
+  './', './index.html', './app.css?v=8', './app.js?v=8',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
 ];
 

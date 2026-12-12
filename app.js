@@ -22,8 +22,15 @@ const METRICS = [
   ['d90', '90-Day'], ['ytd', 'YTD'],
 ];
 
+const TABS = ['pulse', 'news', 'dashboard', 'report', 'positions'];
+const TAB_TITLES = {
+  pulse: 'Market Pulse', news: 'News & ER', dashboard: 'Dashboard',
+  report: 'Report', positions: 'Open Positions',
+};
+const TRADE_TABS = new Set(['dashboard', 'report', 'positions']);
+
 const state = {
-  tab: location.hash === '#news' ? 'news' : 'pulse',
+  tab: TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'pulse',
   rrg: 0,
   strength: 'daily',
   etf: 'daily',
@@ -34,9 +41,12 @@ const state = {
   newsWeek: 'this',
   newsKey: true,
   newsHide5: true,
+  dashMonth: null,
+  reportAcct: 'Futu',
 };
 
 let DATA = null;
+let UNLOCK_ERR = '';
 
 /* ── helpers ─────────────────────────────────────────────── */
 
@@ -97,11 +107,127 @@ function barRow(label, sub, value, max, title = '') {
   </div>`;
 }
 
+function moneyBarRow(label, sub, value, max, title = '') {
+  const w = Math.min(100, Math.abs(value) / max * 100);
+  const color = value >= 0 ? GREEN : RED;
+  return `<div class="bar-row" title="${esc(title)}">
+    <i class="bar-fill" style="width:${w.toFixed(1)}%;background:${color}"></i>
+    <span class="bar-label">${esc(label)}${sub ? `<em>${esc(sub)}</em>` : ''}</span>
+    <span class="bar-val ${cls(value)}">${usd(value, 0, true)}</span>
+  </div>`;
+}
+
 function seg(act, items, active) {
   return `<div class="seg">${items.map(([v, label]) =>
     `<button class="seg-btn${v === active ? ' on' : ''}" data-act="${act}" data-v="${v}">${esc(label)}</button>`)
     .join('')}</div>`;
 }
+
+/* ── trade-tab helpers ───────────────────────────────────── */
+
+const usd = (v, nd = 0, signed = false) => {
+  if (v == null || Number.isNaN(v)) return '—';
+  const sign = signed ? (v >= 0 ? '+' : '-') : (v < 0 ? '-' : '');
+  return `${sign}$${Math.abs(v).toLocaleString('en-US', {
+    minimumFractionDigits: nd, maximumFractionDigits: nd })}`;
+};
+const curMoney = (v, ccy, signed = false) => {
+  if (v == null || Number.isNaN(v)) return '—';
+  const sign = signed ? (v >= 0 ? '+' : '-') : (v < 0 ? '-' : '');
+  return `${sign}${ccy}${Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+};
+const pct1 = (v, signed = true) => (v == null || Number.isNaN(v) ? '—'
+  : `${signed && v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
+const num1 = (v) => (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(1));
+const num2 = (v) => (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(2));
+const compact = (v) => {
+  if (v == null || Number.isNaN(v)) return '';
+  const a = Math.abs(v), s = v < 0 ? '-' : '+';
+  if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1)}m`;
+  if (a >= 1e3) return `${s}${(a / 1e3).toFixed(a >= 1e4 ? 0 : 1)}k`;
+  return `${s}${Math.round(a)}`;
+};
+
+function tableHtml(cols, rows, extraCls = '') {
+  const head = `<tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr>`;
+  const body = rows.length ? rows.map((r) => `<tr>${cols.map((c) => {
+    const v = r[c.k];
+    let cl = '';
+    if (c.cls) cl = c.cls(v, r);
+    else if (c.sign) cl = v == null ? '' : v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+    return `<td class="${cl}">${c.fmt ? c.fmt(v, r) : esc(v ?? '—')}</td>`;
+  }).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="empty">No data.</td></tr>`;
+  return `<div class="tv-scroll"><table class="${extraCls}">${head}${body}</table></div>`;
+}
+
+/* Shared multi-series line chart (labels[] aligned with each series' values). */
+function lineChart(labels, series, opts = {}) {
+  const H = opts.height || 158, W = 340, L = 42, R = 10, T = 10, B = 18;
+  const pct = !!opts.pct;
+  const norm = series.map((s) => {
+    if (!pct) return { ...s, vals: s.values };
+    const base = s.values.find((v) => v != null);
+    return { ...s, vals: base ? s.values.map((v) => (v == null ? null : (v / base - 1) * 100)) : s.values };
+  });
+  const all = norm.flatMap((s) => s.vals.filter((v) => v != null));
+  if (!all.length || labels.length < 2) return '<div class="empty">No data.</div>';
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (opts.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const n = labels.length;
+  const x = (i) => L + i * (W - L - R) / Math.max(1, n - 1);
+  const y = (v) => T + (hi - v) * (H - T - B) / (hi - lo);
+  const yFmt = opts.yFmt || ((v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}${pct ? '%' : ''}`);
+  const grid = [0, 0.5, 1].map((f) => {
+    const v = lo + f * (hi - lo);
+    return `<line class="grid" x1="${L}" y1="${y(v).toFixed(1)}" x2="${W - R}" y2="${y(v).toFixed(1)}"/>
+      <text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${esc(yFmt(v))}</text>`;
+  }).join('');
+  const zero = (lo < 0 && hi > 0)
+    ? `<line class="zero" x1="${L}" y1="${y(0).toFixed(1)}" x2="${W - R}" y2="${y(0).toFixed(1)}"/>` : '';
+  const paths = norm.map((s) => {
+    let d = '', pen = false;
+    s.vals.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+      pen = true;
+    });
+    const li = [...s.vals.keys()].reverse().find((i) => s.vals[i] != null);
+    const dot = li == null ? '' : `<circle cx="${x(li).toFixed(1)}" cy="${y(s.vals[li]).toFixed(1)}"
+      r="2.8" fill="${s.color}" stroke="${SURFACE}" stroke-width="1.5"/>`;
+    return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>${dot}`;
+  }).join('');
+  const xa = `<text x="${L}" y="${H - 5}" text-anchor="start">${esc(opts.xa || labels[0])}</text>
+    <text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(opts.xb || labels[last_(labels)])}</text>`;
+  const legend = `<div class="chart-legend">${series.map((s) => {
+    const lv = [...s.values].reverse().find((v) => v != null);
+    const shown = pct && lv != null
+      ? (() => { const base = s.values.find((v) => v != null);
+        return base ? `${pct1((lv / base - 1) * 100)}` : '—'; })()
+      : (opts.legendFmt ? opts.legendFmt(lv) : '—');
+    return `<span><i style="background:${s.color}"></i>${esc(s.name)} <b>${esc(shown)}</b></span>`;
+  }).join('')}</div>`;
+  return `${legend}<div class="chart-wrap"><svg class="lchart" viewBox="0 0 ${W} ${H}" role="img"
+    aria-label="${esc(opts.aria || 'line chart')}">
+    ${grid}${zero}${paths}${xa}</svg></div>`;
+}
+const last_ = (a) => a.length - 1;
+
+function monthKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+function monthLabel(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+}
+function shiftMonth(ym, delta) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthKey(d);
+}
+const currentMonth = () => monthKey(new Date());
 
 /* ── regime / trail ──────────────────────────────────────── */
 
@@ -597,13 +723,419 @@ function renderNews(s) {
   return newsHero(n) + dayCards(n);
 }
 
+/* ── encrypted trade data ────────────────────────────────── */
+
+const b64bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function decryptSections(enc, pass) {
+  const subtle = globalThis.crypto && globalThis.crypto.subtle;
+  if (!subtle) throw new Error('Web Crypto needs HTTPS');
+  const material = await subtle.importKey('raw', new TextEncoder().encode(pass),
+    'PBKDF2', false, ['deriveKey']);
+  const key = await subtle.deriveKey({
+    name: 'PBKDF2', salt: b64bytes(enc.salt), iterations: enc.iter, hash: 'SHA-256',
+  }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await subtle.decrypt({ name: 'AES-GCM', iv: b64bytes(enc.iv) },
+    key, b64bytes(enc.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+async function unlock(pass, fromStore = false) {
+  if (!DATA || !DATA.enc) return false;
+  try {
+    const obj = await decryptSections(DATA.enc, pass);
+    Object.entries(obj).forEach(([k, v]) => {
+      if (v) DATA.sections[k] = Object.assign({ ok: true }, v);
+    });
+    DATA._unlocked = true;
+    UNLOCK_ERR = '';
+    try { localStorage.setItem('pulse.pass', pass); } catch (e) {}
+    render();
+    return true;
+  } catch (err) {
+    UNLOCK_ERR = fromStore
+      ? 'The saved passcode no longer opens this data. Enter it again.'
+      : (String(err.message).includes('HTTPS')
+        ? 'Encrypted tabs need the HTTPS (published) URL — Web Crypto is unavailable here.'
+        : 'Wrong passcode.');
+    try { localStorage.removeItem('pulse.pass'); } catch (e) {}
+    if (!fromStore) render();
+    return false;
+  }
+}
+
+function unlockCard() {
+  return card('span2 unlock', head('Encrypted trade data') + `
+    <p class="unlock-text">Dashboard, Report and Open Positions are AES-GCM encrypted in
+      <code>data.json</code>. Enter the passcode once — this phone remembers it.</p>
+    <input class="search" id="passInput" type="password" autocomplete="current-password"
+      placeholder="Passcode" autocapitalize="off" autocorrect="off">
+    <button class="more" data-act="unlock">Unlock</button>
+    ${UNLOCK_ERR ? `<div class="nnote">${esc(UNLOCK_ERR)}</div>` : ''}`);
+}
+
+function renderTradeTab(s) {
+  if (!DATA || !DATA.enc) {
+    return card('span2 err', 'No encrypted trade data in data.json. Run '
+      + '<code>python pwa/export_data.py</code> with <code>PWA_PASS</code>, then republish.');
+  }
+  if (!DATA._unlocked) return unlockCard();
+  if (state.tab === 'dashboard') return renderDashboard(s);
+  if (state.tab === 'report') return renderReport(s);
+  return renderPositions(s);
+}
+
+/* ── Dashboard ───────────────────────────────────────────── */
+
+function idxCard(d) {
+  const rows = (d.indices || []).map((i) => `<div class="idx-row">
+    <span class="idx-sym">${esc(i.sym)}<em>${esc(i.name)}</em></span>
+    <b class="idx-px">${i.price == null ? '—' : i.price.toLocaleString('en-US', { maximumFractionDigits: 2 })}</b>
+    <span class="idx-chg ${cls(i.chg)}">${pct1(i.chg)}</span>
+    <span class="idx-sp">${spark((i.closes || []).map((v) => ({ v })), i.chg >= 0 ? GREEN : RED,
+      { h: 20, label: `${i.sym} YTD` })}</span>
+  </div>`).join('');
+  return card('span2', head('Market indices · YTD', d.as_of) + `<div class="idx-list">${rows}</div>`);
+}
+
+function equityCard(d) {
+  const e = d.equity || {};
+  if (!e.dates || e.dates.length < 2) return '';
+  const series = [
+    { name: 'Futu', color: GREEN, values: e.futu || [] },
+    { name: 'IBKR', color: BLUE, values: e.ibkr || [] },
+    { name: 'Apex', color: AMBER, values: e.apex || [] },
+  ].filter((s) => s.values.some((v) => v != null));
+  return card('span2', head('Equity curve', '% change · since 2025') +
+    lineChart(e.dates, series, {
+      pct: true, height: 178, aria: 'Account equity curves, percent change',
+      legendFmt: (v) => usd(v),
+    }));
+}
+
+function kpiCard(a) {
+  const k = a.kpi;
+  const tile = (label, value, cl = '', sub = '') => `<div class="kpi-tile">
+    <span class="kpi-lbl">${esc(label)}</span>
+    <b class="kpi-val ${cl}">${value}</b>
+    ${sub ? `<span class="kpi-sub">${sub}</span>` : ''}</div>`;
+  const pnlCls = cls(k.pnl);
+  const cur = k.cur_type && k.cur_type !== '—' ? `${k.cur_streak}${k.cur_type[0]}` : '—';
+  const tiles = [
+    tile('Equity', usd(a.equity)),
+    tile('Total PnL', `${usd(k.pnl, 0, true)}`, pnlCls, pct1(k.pnl_pct)),
+    tile('Win Rate', `${num1(k.win_rate)}%`, '', `${k.wins}W / ${k.be}BE / ${k.losses}L`),
+    tile('% Days Win', `${num1(k.pct_days_win)}%`),
+    tile('Avg R:R', k.avg_rr ? num1(k.avg_rr) : 'N/A'),
+    tile('Expectancy', usd(k.expectancy, 1, true), cls(k.expectancy)),
+    tile('Sharpe', num2(k.sharpe), k.sharpe >= 1 ? 'pos' : k.sharpe < 0 ? 'neg' : ''),
+    tile('Profit Factor', k.pf == null ? '∞' : num2(k.pf)),
+    tile('Largest DD', usd(k.largest_dd), cls(k.largest_dd)),
+  ].join('');
+  const streaks = `<div class="kpi-streaks">
+    <span class="neg">${k.max_loss_streak}L</span>
+    <b class="${k.cur_type === 'Win' ? 'pos' : k.cur_type === 'Loss' ? 'neg' : ''}">${cur}</b>
+    <span class="pos">${k.max_win_streak}W</span>
+    <em>loss · current · win</em>
+  </div>`;
+  return card('span2', head(`Performance KPIs · ${a.label}`) +
+    `<div class="kpi-grid">${tiles}</div>${streaks}`);
+}
+
+const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function calCard(a) {
+  const ym = (state.dashMonth || currentMonth()).match(/^\d{4}-\d{2}$/)
+    ? state.dashMonth || currentMonth() : currentMonth();
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;  // Monday first
+  let cells = '';
+  for (let i = 0; i < offset; i += 1) cells += '<div class="cal-cell blank"></div>';
+  let pnl = 0, trades = 0, wins = 0, losses = 0;
+  for (let d = 1; d <= lastDay; d += 1) {
+    const key = `${ym}-${String(d).padStart(2, '0')}`;
+    const info = (a.days || {})[key];
+    if (info) {
+      pnl += info.pnl || 0; trades += info.trades || 0;
+      wins += info.w || 0; losses += info.l || 0;
+    }
+    const c = !info ? 'flat' : info.pnl > 0 ? 'pos' : info.pnl < 0 ? 'neg' : 'flat';
+    cells += `<div class="cal-cell ${info ? c : 'none'}" title="${key}${info
+      ? ` · ${info.trades} trades · ${info.w}W/${info.l}L` : ''}">
+      <span class="cal-d">${d}</span>
+      <span class="cal-p">${info ? compact(info.pnl) : ''}</span></div>`;
+  }
+  const min = '2025-01';
+  const canPrev = ym > min;
+  const canNext = ym < currentMonth();
+  return card('span2', head(`${a.label} · Daily PnL`, monthLabel(ym)) + `
+    <div class="cal-nav">
+      <button class="cal-btn" data-act="dash-m" data-v="-1" ${canPrev ? '' : 'disabled'} aria-label="Previous month">‹</button>
+      <span class="cal-sum">
+        <b class="${cls(pnl)}">${usd(pnl, 0, true)}</b>
+        <em>${trades} trades · ${wins}W/${losses}L${trades ? ` · ${Math.round(wins / trades * 100)}% WR` : ''}</em>
+      </span>
+      <button class="cal-btn" data-act="dash-m" data-v="1" ${canNext ? '' : 'disabled'} aria-label="Next month">›</button>
+    </div>
+    <div class="cal-grid-head">${DOW_LABELS.map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="cal-grid2">${cells}</div>`);
+}
+
+function renderDashboard(s) {
+  const d = s.dashboard;
+  if (!d) return '<section class="card err span2">Dashboard data is missing — republish.</section>';
+  const parts = [idxCard(d), equityCard(d)];
+  (d.accounts || []).forEach((a) => {
+    parts.push(kpiCard(a));
+    parts.push(calCard(a));
+  });
+  return parts.join('');
+}
+
+/* ── Report ──────────────────────────────────────────────── */
+
+const REP_COLS = [
+  { k: 'label', label: 'Month' },
+  { k: 'pnl', label: 'PnL', fmt: (v) => usd(v, 0, true), cls: (v) => cls(v) },
+  { k: 'trades', label: 'Tr' },
+  { k: 'w', label: 'W', cls: () => 'pos' },
+  { k: 'l', label: 'L', cls: () => 'neg' },
+  { k: 'be', label: 'BE' },
+  { k: 'wr', label: 'WR', fmt: (v) => `${num1(v)}%` },
+  { k: 'rr', label: 'R:R', fmt: num1 },
+  { k: 'pf', label: 'PF', fmt: num2 },
+  { k: 'ev', label: 'EV', fmt: (v) => usd(v, 0, true), cls: (v) => cls(v) },
+  { k: 'long_pnl', label: 'L PnL', fmt: (v) => usd(v), cls: (v) => cls(v) },
+  { k: 'short_pnl', label: 'S PnL', fmt: (v) => usd(v), cls: (v) => cls(v) },
+  { k: 'max_dd', label: 'MaxDD', fmt: (v) => usd(v), cls: () => 'neg' },
+  { k: 'spy', label: 'SPY', fmt: (v) => pct1(v), cls: (v) => cls(v) },
+  { k: 'qqq', label: 'QQQ', fmt: (v) => pct1(v), cls: (v) => cls(v) },
+  { k: 'hsi', label: 'HSI', fmt: (v) => pct1(v), cls: (v) => cls(v) },
+  { k: 'mistakes', label: 'Mis' },
+];
+
+const WEEK_COLS = [
+  { k: 'label', label: 'Week' },
+  { k: 'pnl', label: 'PnL', fmt: (v) => usd(v, 0, true), cls: (v) => cls(v) },
+  { k: 'trades', label: 'Tr' },
+  { k: 'w', label: 'W', cls: () => 'pos' },
+  { k: 'l', label: 'L', cls: () => 'neg' },
+  { k: 'be', label: 'BE' },
+  { k: 'wr', label: 'WR', fmt: (v) => `${num1(v)}%` },
+  { k: 'rr', label: 'R:R', fmt: num1 },
+  { k: 'pf', label: 'PF', fmt: num2 },
+  { k: 'ev', label: 'EV', fmt: (v) => usd(v, 0, true), cls: (v) => cls(v) },
+  { k: 'mistakes', label: 'Mis' },
+];
+
+function summaryCard(a) {
+  const groups = (a.summary || []).map((g) => `<div class="rep-group">
+    <div class="rep-gtitle">${esc(g.title)}</div>
+    ${g.rows.map((r) => `<div class="rep-row">
+      <span>${esc(r.l)}</span><b class="${esc(r.c || '')}">${esc(r.v)}</b></div>`).join('')}
+  </div>`).join('');
+  return card('span2', head('Statistics overview', a.label) + `<div class="rep-groups">${groups}</div>`);
+}
+
+function barsCard(title, rows, opts = {}) {
+  const max = Math.max(...rows.map((r) => Math.abs(r.pnl || 0)), 0.01);
+  const bars = rows.map((r) => moneyBarRow(
+    r.name || r.dir || r.label, opts.sub ? opts.sub(r) : '', r.pnl || 0, max,
+    `${r.name || r.dir} · ${r.trades} trades · ${num1(r.wr)}% WR`,
+  )).join('');
+  return card(opts.span ? 'span2' : '', head(title) + `<div class="bars">${bars || '<div class="empty">No data.</div>'}</div>`);
+}
+
+function reportTableCard(title, rows, cols, meta) {
+  return card('span2', head(title, meta) + tableHtml(cols, rows, 'rep-table'));
+}
+
+function mistakesCard(a) {
+  const m = a.mistakes || {};
+  const types = m.types || [];
+  if (!types.length) return card('span2', head('Mistake table') + '<div class="empty">No mistakes in the last 6 months.</div>');
+  const cols = [{ k: 'label', label: 'Month' }]
+    .concat(types.map((t, i) => ({
+      k: `c${i}`, label: t,
+      fmt: (v) => v ?? 0,
+      cls: (v) => (v > 0 ? 'warn-cell' : ''),
+    })))
+    .concat([{ k: 'total', label: 'Tot' }]);
+  const rows = (m.months || []).map((r) => {
+    const label = /^\d{4}-\d{2}$/.test(r.label)
+      ? new Date(`${r.label}-01T00:00:00`).toLocaleDateString('en-GB',
+        { month: 'short', year: '2-digit' })
+      : r.label;
+    const out = { label, total: r.total };
+    types.forEach((_, i) => { out[`c${i}`] = r.counts[i]; });
+    return out;
+  });
+  return card('span2', head('Mistake table', 'last 6 months') +
+    tableHtml(cols, rows, 'rep-table'));
+}
+
+function reportAcct() {
+  const r = DATA.sections.report;
+  return (r.accounts || {})[state.reportAcct] ? state.reportAcct : Object.keys(r.accounts || {})[0];
+}
+
+function renderReport(s) {
+  const r = s.report;
+  if (!r) return '<section class="card err span2">Report data is missing — republish.</section>';
+  const acct = reportAcct();
+  if (!acct) return '<section class="card err span2">No accounts in the report export.</section>';
+  const a = r.accounts[acct];
+  const accts = Object.entries(r.accounts).map(([id, v]) => [id, v.label || id]);
+
+  const yrCols = [{ k: 'label', label: 'Year' }].concat(REP_COLS.slice(1));
+  const monthlyRows = (a.monthly || []).map((x) => ({
+    ...x, label: new Date(`${x.label}-01T00:00:00`)
+      .toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }),
+  }));
+  const monthly = reportTableCard('Monthly breakdown', monthlyRows, REP_COLS,
+    r.window ? `${r.window.from} → ${r.window.to}` : '');
+  const yearly = reportTableCard('Yearly breakdown', a.yearly || [], yrCols, 'from 2025');
+  const weekly = card('span2', head('Weekly breakdown') +
+    (a.weekly && a.weekly.length
+      ? `<details class="tv"><summary>This year · ${a.weekly.length} weeks</summary>
+         ${tableHtml(WEEK_COLS, a.weekly, 'rep-table')}</details>`
+      : '<div class="empty">No weeks.</div>'));
+
+  const ls = (a.long_short || []).map((x) => ({
+    name: x.dir, trades: x.trades, wr: x.wr, pnl: x.pnl,
+  }));
+
+  const dd = card('span2', head('Drawdown', acct) +
+    lineChart((a.drawdown || []).map((p) => p.t),
+      [{ name: 'Drawdown', color: RED, values: (a.drawdown || []).map((p) => p.v) }],
+      { height: 150, zero: true, yFmt: (v) => usd(v), legendFmt: (v) => usd(v),
+        aria: 'Drawdown curve' }));
+
+  const daily = card('span2', head('Daily net P&L') +
+    lineChart((a.daily || []).map((p) => p.t),
+      [{ name: 'Daily', color: GREEN, values: (a.daily || []).map((p) => p.v) }],
+      { height: 150, zero: true, yFmt: (v) => usd(v), legendFmt: (v) => usd(v),
+        aria: 'Daily net P&L' }));
+
+  const symbols = card('span2', head('Symbol summary', `${(a.symbols || []).length}`) +
+    `<details class="tv"><summary>All symbols · ${(a.symbols || []).length}</summary>
+      ${tableHtml([
+        { k: 'sym', label: 'Symbol' }, { k: 'trades', label: 'Tr' },
+        { k: 'wr', label: 'WR', fmt: (v) => `${num1(v)}%` },
+        { k: 'pnl', label: 'PnL', fmt: (v) => usd(v, 0, true), cls: (v) => cls(v) },
+      ], a.symbols || [], 'rep-table')}</details>`);
+
+  return card('span2', head('Performance Report', r.as_of) +
+    seg('rep-acct', accts, acct)) +
+    summaryCard(a) + monthly + yearly + weekly +
+    barsCard('Long / Short · PnL', ls,
+      { span: true, sub: (x) => `${x.trades} · ${num1(x.wr)}%` }) +
+    barsCard('Strategy breakdown · PnL', (a.strategies || []).map((x) => ({
+      ...x, name: x.name || '—',
+    })), { span: true, sub: (x) => `${x.trades} · ${num1(x.wr)}%` }) +
+    barsCard('PnL by day of week', a.dow || [],
+      { span: true, sub: (x) => `${x.trades} · ${num1(x.wr)}%` }) +
+    mistakesCard(a) + dd + daily + symbols;
+}
+
+/* ── Open Positions ──────────────────────────────────────── */
+
+function posCard(p) {
+  const c = p.ccy || '$';
+  const erCls = p.er_days != null && p.er_days <= 7 ? 'neg' : '';
+  const cell = (label, value, cl = '') =>
+    `<div class="pos-cell"><span>${esc(label)}</span><b class="${cl}">${value}</b></div>`;
+  return `<div class="pos-card">
+    <div class="pos-top">
+      <b class="pos-sym">${esc(p.symbol)}</b>
+      <span class="tag ${p.direction === 'Short' ? 'neg' : 'pos'}">${esc(p.direction)}</span>
+      <span class="tag">${esc(p.market)}</span>
+      <span class="pos-pnl ${cls(p.floating)}">${curMoney(p.floating, c, true)}
+        <em>${pct1(p.floating_pct)}</em></span>
+    </div>
+    <div class="pos-grid">
+      ${cell('Entry', p.entry == null ? '—' : `${c}${p.entry.toFixed(2)}`)}
+      ${cell('Current', p.price == null ? '—' : `${c}${p.price.toFixed(2)}`)}
+      ${cell('Shares', p.shares ?? '—')}
+      ${cell('Px size', curMoney(p.pos_size, c))}
+      ${cell('Days held', p.days_held ?? '—')}
+      ${cell('SL', p.sl == null ? '—' : `${c}${p.sl.toFixed(2)}${p.sl_pct ? ` (${p.sl_pct.toFixed(1)}%)` : ''}`)}
+      ${cell('Trail SL', p.trail_sl == null ? '—' : `${c}${p.trail_sl.toFixed(2)}${p.price ? ` (${((p.price - p.trail_sl) / p.price * 100).toFixed(1)}%)` : ''}`)}
+      ${cell('Heat', curMoney(p.heat == null ? null : Math.abs(p.heat), c), 'neg')}
+      ${cell('Risk', curMoney(p.risk_amount, c))}
+      ${cell('ER', p.er || 'N/A', erCls)}
+    </div>
+  </div>`;
+}
+
+function positionsGroup(g) {
+  const c = g.ccy || '$';
+  const met = g.metrics;
+  const stat = (label, value, cl = '') => `<div class="ps-stat">
+    <span>${esc(label)}</span><b class="${cl}">${value}</b></div>`;
+  const exposure = g.exposure_pct == null ? '—'
+    : `${num1(g.exposure_pct)}%`;
+  const sr = g.suggested_risk == null ? '—'
+    : `${num2(g.suggested_risk)}%`;
+  const stats = [
+    stat('Positions', g.count),
+    stat('Market value', curMoney(g.mv, c)),
+    stat('Floating', curMoney(g.floating, c, true), cls(g.floating)),
+    stat('Heat', curMoney(g.heat == null ? null : Math.abs(g.heat), c), 'neg'),
+    stat('Exposure', exposure),
+    stat('Open risk', curMoney(g.open_risk, c)),
+    stat('Suggested risk', sr),
+  ].join('');
+  const mo = met ? `<div class="ps-month">
+    ${stat('Month eq', curMoney(met.month_equity, c))}
+    ${stat('Mo PnL', curMoney(met.mo_pnl, c, true), cls(met.mo_pnl))}
+    ${stat('Risk left', curMoney(met.risk_left, c), cls(met.risk_left))}
+  </div>` : '';
+  const st = g.streak || {};
+  const streak = st.streak ? `<div class="ps-streak">
+    Streak <b class="${st.streak_type === 'W' ? 'pos' : 'neg'}">${esc(st.streak)}</b>
+    · Last <b class="${cls(st.last)}">${curMoney(st.last, c, true)}</b>
+    · Last 5 <b class="${cls(st.last5)}">${curMoney(st.last5, c, true)}</b> (${num0(st.last5_wr)}% WR)
+    · Last 10 <b class="${cls(st.last10)}">${curMoney(st.last10, c, true)}</b> (${num0(st.last10_wr)}% WR)
+  </div>` : '';
+  const positions = (g.positions || []).length
+    ? g.positions.map(posCard).join('')
+    : '<div class="empty">No open positions.</div>';
+  const recent = (g.recent || []).map((r) => `<div class="rec-row">
+    <span class="rec-date">${esc(r.o)}</span>
+    <b class="rec-sym">${esc(r.sym)}</b>
+    <span class="rec-res ${r.holding ? (r.pnl >= 0 ? 'pos' : 'neg') : cls(r.pnl)}">${r.holding
+      ? `Holding ${curMoney(r.pnl, c, true)}`
+      : curMoney(r.pnl, c, true)}</span>
+    <span class="rec-closed">${esc(r.c || '—')}</span>
+  </div>`).join('');
+  return `<section class="card span2 pos-group" style="border-left-color:${g.accent}">
+    ${head(g.title, `${g.count} position${g.count === 1 ? '' : 's'}`)}
+    <div class="ps-stats">${stats}</div>${mo}${streak}
+    <div class="pos-list">${positions}</div>
+    ${recent ? `<details class="tv"><summary>Recent 10 closed + open</summary>
+      <div class="rec-list">${recent}</div></details>` : ''}</section>`;
+}
+const num0 = (v) => (v == null || Number.isNaN(v) ? '—' : Math.round(v));
+
+function renderPositions(s) {
+  const p = s.positions;
+  if (!p) return '<section class="card err span2">Positions data is missing — republish.</section>';
+  const groups = (p.groups || []).map(positionsGroup).join('');
+  return groups + card('span2', head('Notes', p.as_of) +
+    `<div class="b-sub">Prices: Futu snapshot, Yahoo close fallback · USD/HKD ${num2(p.usdhkd)}
+     · includes encrypted positions from the Notion trade cache.</div>`);
+}
+
 /* ── render / filters ────────────────────────────────────── */
 
 function setActiveTab() {
   document.querySelectorAll('.nav-btn').forEach((b) =>
     b.classList.toggle('on', b.dataset.tab === state.tab));
-  $('#title').textContent = state.tab === 'news' ? 'News & ER' : 'Market Pulse';
-  document.title = state.tab === 'news' ? 'News & ER · Market Pulse' : 'Market Pulse';
+  const title = TAB_TITLES[state.tab] || 'Market Pulse';
+  $('#title').textContent = title;
+  document.title = `${title} · Pulse`;
 }
 
 function renderPulse(s) {
@@ -639,7 +1171,9 @@ function render() {
   }
   const s = DATA.sections || {};
   const failed = Object.entries(s).filter(([, v]) => v && v.ok === false).map(([k]) => k);
-  const html = state.tab === 'news' ? renderNews(s) : renderPulse(s);
+  const html = state.tab === 'news' ? renderNews(s)
+    : state.tab === 'pulse' ? renderPulse(s)
+      : renderTradeTab(s);
   app.innerHTML = html || '<section class="card err">data.json has no sections.</section>';
   if (state.tab === 'pulse') {
     applyFilter('hk');
@@ -682,6 +1216,11 @@ async function load() {
     const next = await res.json();
     if (!next || !next.sections) throw new Error('bad payload');
     DATA = next;
+    if (DATA.enc) {
+      let saved = null;
+      try { saved = localStorage.getItem('pulse.pass'); } catch (e) {}
+      if (saved) await unlock(saved, true);
+    }
     render();
   } catch (err) {
     if (!DATA) {
@@ -697,11 +1236,18 @@ async function load() {
   }
 }
 
+async function doUnlock() {
+  const el = $('#passInput');
+  const pass = el ? el.value : '';
+  if (!pass) { UNLOCK_ERR = 'Enter the passcode.'; render(); return; }
+  await unlock(pass, false);
+}
+
 document.addEventListener('click', (ev) => {
   const nav = ev.target.closest('[data-tab]');
   if (nav) {
     state.tab = nav.dataset.tab;
-    history.replaceState(null, '', state.tab === 'news' ? '#news' : '#pulse');
+    history.replaceState(null, '', `#${state.tab}`);
     render();
     window.scrollTo(0, 0);
     return;
@@ -724,6 +1270,19 @@ document.addEventListener('click', (ev) => {
   else if (act === 'week') { state.newsWeek = b.dataset.v; render(); }
   else if (act === 'news-key') { state.newsKey = !state.newsKey; render(); }
   else if (act === 'news-hide5') { state.newsHide5 = !state.newsHide5; render(); }
+  else if (act === 'dash-m') {
+    state.dashMonth = shiftMonth(state.dashMonth || currentMonth(), Number(b.dataset.v));
+    render();
+  }
+  else if (act === 'rep-acct') { state.reportAcct = b.dataset.v; render(); }
+  else if (act === 'unlock') { doUnlock(); }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && ev.target && ev.target.id === 'passInput') {
+    ev.preventDefault();
+    doUnlock();
+  }
 });
 
 document.addEventListener('input', (ev) => {
