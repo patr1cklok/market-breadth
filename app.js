@@ -43,6 +43,7 @@ const state = {
   newsHide5: true,
   dashMonth: null,
   reportAcct: 'Futu',
+  reportPeriod: 'ytd',
 };
 
 let DATA = null;
@@ -117,8 +118,8 @@ function moneyBarRow(label, sub, value, max, title = '') {
   </div>`;
 }
 
-function seg(act, items, active) {
-  return `<div class="seg">${items.map(([v, label]) =>
+function seg(act, items, active, extra = '') {
+  return `<div class="seg ${extra}">${items.map(([v, label]) =>
     `<button class="seg-btn${v === active ? ' on' : ''}" data-act="${act}" data-v="${v}">${esc(label)}</button>`)
     .join('')}</div>`;
 }
@@ -929,13 +930,15 @@ const WEEK_COLS = [
   { k: 'mistakes', label: 'Mis' },
 ];
 
-function summaryCard(a) {
-  const groups = (a.summary || []).map((g) => `<div class="rep-group">
+function summaryCard(a, per) {
+  const groups = (per.summary || []).map((g) => `<div class="rep-group">
     <div class="rep-gtitle">${esc(g.title)}</div>
     ${g.rows.map((r) => `<div class="rep-row">
       <span>${esc(r.l)}</span><b class="${esc(r.c || '')}">${esc(r.v)}</b></div>`).join('')}
   </div>`).join('');
-  return card('span2', head('Statistics overview', a.label) + `<div class="rep-groups">${groups}</div>`);
+  return card('span2', head('Statistics overview',
+    `${a.label} · ${per.from} → ${per.to}`) +
+    `<div class="rep-groups">${groups}</div>`);
 }
 
 function barsCard(title, rows, opts = {}) {
@@ -951,8 +954,8 @@ function reportTableCard(title, rows, cols, meta) {
   return card('span2', head(title, meta) + tableHtml(cols, rows, 'rep-table'));
 }
 
-function mistakesCard(a) {
-  const m = a.mistakes || {};
+function mistakesCard(per) {
+  const m = per.mistakes || {};
   const types = m.types || [];
   if (!types.length) return card('span2', head('Mistake table') + '<div class="empty">No mistakes in the last 6 months.</div>');
   const cols = [{ k: 'label', label: 'Month' }]
@@ -980,6 +983,40 @@ function reportAcct() {
   return (r.accounts || {})[state.reportAcct] ? state.reportAcct : Object.keys(r.accounts || {})[0];
 }
 
+/* Equity-derived charts for the selected window, from the dashboard payload
+   (no extra per-period arrays in data.json). */
+function reportCurve(acct, from, to) {
+  const e = (DATA.sections.dashboard || {}).equity || {};
+  const col = acct === 'Futu' ? 'futu' : acct === 'IBKR' ? 'ibkr' : 'apex';
+  const vals = e[col] || [];
+  if (!e.dates || e.dates.length < 2 || !vals.length) return null;
+  const sx = e.dates.findIndex((d) => d >= from);
+  if (sx < 0) return null;
+  let ex = -1;
+  for (let i = 0; i < e.dates.length; i += 1) {
+    if (e.dates[i] <= to && vals[i] != null) ex = i;
+  }
+  if (ex < sx) return null;
+  let ax = -1;
+  for (let i = sx - 1; i >= 0; i -= 1) {
+    if (vals[i] != null) { ax = i; break; }
+  }
+  const ix = [];
+  if (ax >= 0) ix.push(ax);
+  for (let i = sx; i <= ex; i += 1) if (vals[i] != null) ix.push(i);
+  if (ix.length < 2) return null;
+  const labels = ix.map((i) => e.dates[i]);
+  const values = ix.map((i) => vals[i]);
+  const dd = [0];
+  let peak = values[0];
+  for (let i = 1; i < values.length; i += 1) {
+    if (values[i] - values[i - 1] > 0 || values[i] > peak) peak = values[i];
+    dd.push(values[i] - peak);
+  }
+  const daily = values.slice(1).map((v, i) => v - values[i]);
+  return { labels, dd, dailyLabels: labels.slice(1), daily };
+}
+
 function renderReport(s) {
   const r = s.report;
   if (!r) return '<section class="card err span2">Report data is missing — republish.</section>';
@@ -987,6 +1024,10 @@ function renderReport(s) {
   if (!acct) return '<section class="card err span2">No accounts in the report export.</section>';
   const a = r.accounts[acct];
   const accts = Object.entries(r.accounts).map(([id, v]) => [id, v.label || id]);
+  const periodKey = a.periods[state.reportPeriod] ? state.reportPeriod
+    : (a.periods[r.default_period] ? r.default_period : Object.keys(a.periods)[0]);
+  const per = a.periods[periodKey];
+  const periodItems = (r.period_order || []).map((p) => [p.key, p.label]);
 
   const yrCols = [{ k: 'label', label: 'Year' }].concat(REP_COLS.slice(1));
   const monthlyRows = (a.monthly || []).map((x) => ({
@@ -994,49 +1035,53 @@ function renderReport(s) {
       .toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }),
   }));
   const monthly = reportTableCard('Monthly breakdown', monthlyRows, REP_COLS,
-    r.window ? `${r.window.from} → ${r.window.to}` : '');
+    'full year · ignores period');
   const yearly = reportTableCard('Yearly breakdown', a.yearly || [], yrCols, 'from 2025');
   const weekly = card('span2', head('Weekly breakdown') +
-    (a.weekly && a.weekly.length
-      ? `<details class="tv"><summary>This year · ${a.weekly.length} weeks</summary>
-         ${tableHtml(WEEK_COLS, a.weekly, 'rep-table')}</details>`
+    (per.weekly && per.weekly.length
+      ? `<details class="tv"><summary>${per.weekly.length} weeks with trades</summary>
+         ${tableHtml(WEEK_COLS, per.weekly, 'rep-table')}</details>`
       : '<div class="empty">No weeks.</div>'));
 
-  const ls = (a.long_short || []).map((x) => ({
+  const ls = (per.long_short || []).map((x) => ({
     name: x.dir, trades: x.trades, wr: x.wr, pnl: x.pnl,
   }));
 
-  const dd = card('span2', head('Drawdown', acct) +
-    lineChart((a.drawdown || []).map((p) => p.t),
-      [{ name: 'Drawdown', color: RED, values: (a.drawdown || []).map((p) => p.v) }],
+  const curve = reportCurve(acct, per.from, per.to);
+  const dd = card('span2', head('Drawdown', acct) + (curve
+    ? lineChart(curve.labels,
+      [{ name: 'Drawdown', color: RED, values: curve.dd }],
       { height: 150, zero: true, yFmt: (v) => usd(v), legendFmt: (v) => usd(v),
-        aria: 'Drawdown curve' }));
+        aria: 'Drawdown curve' })
+    : '<div class="empty">No equity data for this period.</div>'));
 
-  const daily = card('span2', head('Daily net P&L') +
-    lineChart((a.daily || []).map((p) => p.t),
-      [{ name: 'Daily', color: GREEN, values: (a.daily || []).map((p) => p.v) }],
+  const daily = card('span2', head('Daily net P&L') + (curve
+    ? lineChart(curve.dailyLabels,
+      [{ name: 'Daily', color: GREEN, values: curve.daily }],
       { height: 150, zero: true, yFmt: (v) => usd(v), legendFmt: (v) => usd(v),
-        aria: 'Daily net P&L' }));
+        aria: 'Daily net P&L' })
+    : '<div class="empty">No equity data for this period.</div>'));
 
-  const symbols = card('span2', head('Symbol summary', `${(a.symbols || []).length}`) +
-    `<details class="tv"><summary>All symbols · ${(a.symbols || []).length}</summary>
+  const symbols = card('span2', head('Symbol summary', `${(per.symbols || []).length}`) +
+    `<details class="tv"><summary>All symbols · ${(per.symbols || []).length}</summary>
       ${tableHtml([
         { k: 'sym', label: 'Symbol' }, { k: 'trades', label: 'Tr' },
         { k: 'wr', label: 'WR', fmt: (v) => `${num1(v)}%` },
         { k: 'pnl', label: 'PnL', fmt: (v) => usd(v, 0, true), cls: (v) => cls(v) },
-      ], a.symbols || [], 'rep-table')}</details>`);
+      ], per.symbols || [], 'rep-table')}</details>`);
 
   return card('span2', head('Performance Report', r.as_of) +
-    seg('rep-acct', accts, acct)) +
-    summaryCard(a) + monthly + yearly + weekly +
+    seg('rep-acct', accts, acct) +
+    seg('rep-period', periodItems, periodKey, 'wrap')) +
+    summaryCard(a, per) + monthly + yearly + weekly +
     barsCard('Long / Short · PnL', ls,
       { span: true, sub: (x) => `${x.trades} · ${num1(x.wr)}%` }) +
-    barsCard('Strategy breakdown · PnL', (a.strategies || []).map((x) => ({
+    barsCard('Strategy breakdown · PnL', (per.strategies || []).map((x) => ({
       ...x, name: x.name || '—',
     })), { span: true, sub: (x) => `${x.trades} · ${num1(x.wr)}%` }) +
-    barsCard('PnL by day of week', a.dow || [],
+    barsCard('PnL by day of week', per.dow || [],
       { span: true, sub: (x) => `${x.trades} · ${num1(x.wr)}%` }) +
-    mistakesCard(a) + dd + daily + symbols;
+    mistakesCard(per) + dd + daily + symbols;
 }
 
 /* ── Open Positions ──────────────────────────────────────── */
@@ -1275,6 +1320,7 @@ document.addEventListener('click', (ev) => {
     render();
   }
   else if (act === 'rep-acct') { state.reportAcct = b.dataset.v; render(); }
+  else if (act === 'rep-period') { state.reportPeriod = b.dataset.v; render(); }
   else if (act === 'unlock') { doUnlock(); }
 });
 
