@@ -802,14 +802,20 @@ function idxCard(d) {
 function equityCard(d) {
   const e = d.equity || {};
   if (!e.dates || e.dates.length < 2) return '';
+  // YTD view only; the full series stays in data.json for the Report windows.
+  const y0 = `${new Date().getFullYear()}-01-01`;
+  let start = e.dates.findIndex((dt) => dt >= y0);
+  if (start < 0) start = 0;
+  const labels = e.dates.slice(start);
+  const cut = (arr) => (arr || []).slice(start);
   const series = [
-    { name: 'Futu', color: GREEN, values: e.futu || [] },
-    { name: 'IBKR', color: BLUE, values: e.ibkr || [] },
-    { name: 'Apex', color: AMBER, values: e.apex || [] },
+    { name: 'Futu', color: GREEN, values: cut(e.futu) },
+    { name: 'IBKR', color: BLUE, values: cut(e.ibkr) },
+    { name: 'Apex', color: AMBER, values: cut(e.apex) },
   ].filter((s) => s.values.some((v) => v != null));
-  return card('span2', head('Equity curve', '% change · since 2025') +
-    lineChart(e.dates, series, {
-      pct: true, height: 178, aria: 'Account equity curves, percent change',
+  return card('span2', head('Equity curve', '% change · YTD') +
+    lineChart(labels, series, {
+      pct: true, height: 178, aria: 'Account equity curves, YTD percent change',
       legendFmt: (v) => usd(v),
     }));
 }
