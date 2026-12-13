@@ -889,14 +889,34 @@ function calCard(a) {
     <div class="cal-grid2">${cells}</div>`);
 }
 
+function mistakeCard(a) {
+  const rows = a.mistakes45 || [];
+  if (!rows.length) return '';
+  const max = Math.max(...rows.map((r) => Math.abs(r.pnl || 0)), 0.01);
+  const bars = rows.map((r) => moneyBarRow(
+    r.type, `${r.freq} trade${r.freq === 1 ? '' : 's'}`, r.pnl || 0, max,
+    `${r.type} · ${r.freq} trades · ${usd(r.pnl, 0, true)}`,
+  )).join('');
+  return card('span2', head(`Mistakes · 45 days · ${a.label}`,
+    `${rows.length} type${rows.length === 1 ? '' : 's'}`) +
+    `<div class="bars">${bars}</div>`);
+}
+
 function renderDashboard(s) {
   const d = s.dashboard;
   if (!d) return '<section class="card err span2">Dashboard data is missing — republish.</section>';
   const parts = [idxCard(d), equityCard(d)];
+  let anyMistakes = false;
   (d.accounts || []).forEach((a) => {
     parts.push(kpiCard(a));
     parts.push(calCard(a));
+    const mc = mistakeCard(a);
+    if (mc) { parts.push(mc); anyMistakes = true; }
   });
+  if (!anyMistakes) {
+    parts.push(card('span2', head('Mistakes · 45 days') +
+      '<div class="empty">No mistakes logged.</div>'));
+  }
   return parts.join('');
 }
 
