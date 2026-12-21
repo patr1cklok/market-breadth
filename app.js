@@ -802,20 +802,14 @@ function idxCard(d) {
 function equityCard(d) {
   const e = d.equity || {};
   if (!e.dates || e.dates.length < 2) return '';
-  // YTD view only; the full series stays in data.json for the Report windows.
-  const y0 = `${new Date().getFullYear()}-01-01`;
-  let start = e.dates.findIndex((dt) => dt >= y0);
-  if (start < 0) start = 0;
-  const labels = e.dates.slice(start);
-  const cut = (arr) => (arr || []).slice(start);
   const series = [
-    { name: 'Futu', color: GREEN, values: cut(e.futu) },
-    { name: 'IBKR', color: BLUE, values: cut(e.ibkr) },
-    { name: 'Apex', color: AMBER, values: cut(e.apex) },
+    { name: 'Futu', color: GREEN, values: e.futu || [] },
+    { name: 'IBKR', color: BLUE, values: e.ibkr || [] },
+    { name: 'Apex', color: AMBER, values: e.apex || [] },
   ].filter((s) => s.values.some((v) => v != null));
-  return card('span2', head('Equity curve', '% change · YTD') +
-    lineChart(labels, series, {
-      pct: true, height: 178, aria: 'Account equity curves, YTD percent change',
+  return card('span2', head('Equity curve', '% change · since 2025') +
+    lineChart(e.dates, series, {
+      pct: true, height: 178, aria: 'Account equity curves, percent change',
       legendFmt: (v) => usd(v),
     }));
 }
@@ -889,34 +883,14 @@ function calCard(a) {
     <div class="cal-grid2">${cells}</div>`);
 }
 
-function mistakeCard(a) {
-  const rows = a.mistakes45 || [];
-  if (!rows.length) return '';
-  const max = Math.max(...rows.map((r) => Math.abs(r.pnl || 0)), 0.01);
-  const bars = rows.map((r) => moneyBarRow(
-    r.type, `${r.freq} trade${r.freq === 1 ? '' : 's'}`, r.pnl || 0, max,
-    `${r.type} · ${r.freq} trades · ${usd(r.pnl, 0, true)}`,
-  )).join('');
-  return card('span2', head(`Mistakes · 45 days · ${a.label}`,
-    `${rows.length} type${rows.length === 1 ? '' : 's'}`) +
-    `<div class="bars">${bars}</div>`);
-}
-
 function renderDashboard(s) {
   const d = s.dashboard;
   if (!d) return '<section class="card err span2">Dashboard data is missing — republish.</section>';
   const parts = [idxCard(d), equityCard(d)];
-  let anyMistakes = false;
   (d.accounts || []).forEach((a) => {
     parts.push(kpiCard(a));
     parts.push(calCard(a));
-    const mc = mistakeCard(a);
-    if (mc) { parts.push(mc); anyMistakes = true; }
   });
-  if (!anyMistakes) {
-    parts.push(card('span2', head('Mistakes · 45 days') +
-      '<div class="empty">No mistakes logged.</div>'));
-  }
   return parts.join('');
 }
 
