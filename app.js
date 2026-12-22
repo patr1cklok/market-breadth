@@ -312,7 +312,7 @@ function breadthCard(mk, b) {
   const stamp = String(b.timestamp || '').replace(/\/\d{4}/, '');  // drop the year
   const sub = ['Cumulative up − down'];
   if (stamp) sub.push(stamp);
-  sub.push('last 52 snapshots');
+  sub.push('last 6 months');
   return card('', head(`Breadth · ${mk.toUpperCase()}`) +
     `<div class="b-sub">${esc(sub.join(' · '))}</div>${rows}`);
 }
@@ -325,7 +325,8 @@ function maCard(b) {
     <b class="${m.latest >= 50 ? 'pos' : 'neg'}">${m.latest == null ? '—' : m.latest.toFixed(1) + '%'}</b>
     ${spark(m.points, m.latest >= 50 ? GREEN : RED, { h: 20, label: `${m.label} history` })}
   </div>`).join('');
-  return card('span2', head('Breadth · moving averages', '% above EMA') +
+  return card('span2', head('Stocks breadth', '% above EMA') +
+    `<div class="b-sub">% of constituents above EMA21 / EMA50 · last 6 months</div>` +
     `<div class="ma-grid">${tiles}</div>`);
 }
 
