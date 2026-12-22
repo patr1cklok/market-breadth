@@ -38,6 +38,8 @@ const state = {
   indAll: { hk: false, us: false },
   indQ: { hk: '', us: '' },
   sectorBreadth: 'XLK',
+  stocksBreadth: ['S&P 500'],
+  stockBench: [],
   newsWeek: 'this',
   newsKey: true,
   newsHide5: true,
@@ -328,6 +330,144 @@ function maCard(b) {
   return card('span2', head('Stocks breadth', '% above EMA') +
     `<div class="b-sub">% of constituents above EMA21 / EMA50 · last 6 months</div>` +
     `<div class="ma-grid">${tiles}</div>`);
+}
+
+const STOCK_BENCH_FALLBACK = { SPY: '#FFFFFF', QQQ: '#A78BFA', DJI: '#F472B6' };
+
+function stocksBreadthCard(sb) {
+  const dates = sb.dates || [];
+  const universes = sb.universes || [];
+  if (!dates.length || !universes.length) return '';
+  const n = dates.length;
+  const curSel = (state.stocksBreadth || []).filter((v) => universes.some((u) => u.label === v));
+  const selected = universes.filter((u) => curSel.includes(u.label));
+  const benchOrder = sb.benchmark_order || Object.keys(sb.benchmarks || {});
+  const benchData = sb.benchmarks || {};
+  const benchColors = sb.benchmark_colors || STOCK_BENCH_FALLBACK;
+  const benchSel = (state.stockBench || []).filter((k) =>
+    benchOrder.includes(k) && (benchData[k] || []).some((v) => v != null));
+
+  const pct1 = (v) => (v == null ? '—' : `${v.toFixed(1)}%`);
+  const sgn1 = (v) => (v == null ? '—' : `${signed(v, 1)}%`);
+  const benchColor = (k) => benchColors[k] || STOCK_BENCH_FALLBACK[k] || '#FFFFFF';
+
+  const hasBench = benchSel.length > 0;
+  const W = 340, H = 172, L = 28, R = hasBench ? 36 : 8, T = 10, B = 22;
+  const x = (i) => L + i * (W - L - R) / Math.max(1, n - 1);
+  const y = (v) => T + (100 - v) * (H - T - B) / 100;
+
+  const path = (arr, yf) => {
+    let d = '', pen = false;
+    arr.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${yf(v).toFixed(1)} `;
+      pen = true;
+    });
+    return d;
+  };
+  const endDot = (arr, yf, color) => {
+    for (let i = arr.length - 1; i >= 0; i -= 1) {
+      if (arr[i] == null) continue;
+      return `<circle cx="${x(i).toFixed(1)}" cy="${yf(arr[i]).toFixed(1)}" r="2.8"
+        fill="${color}" stroke="${SURFACE}" stroke-width="1.5"/>`;
+    }
+    return '';
+  };
+
+  const grid = [0, 50, 100].map((v) => `
+    <line class="grid" x1="${L}" y1="${y(v).toFixed(1)}" x2="${W - R}" y2="${y(v).toFixed(1)}"/>
+    <text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${v}</text>`).join('');
+
+  let benchAxis = '';
+  let y2 = null;
+  if (hasBench) {
+    const vals2 = benchSel.flatMap((k) => (benchData[k] || []).filter((v) => v != null));
+    let lo = Math.min(...vals2), hi = Math.max(...vals2);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+    y2 = (v) => T + (hi - v) * (H - T - B) / (hi - lo);
+    const mid = (lo + hi) / 2;
+    benchAxis = [hi, mid, lo].map((v) =>
+      `<text x="${W - R + 4}" y="${(y2(v) + 3).toFixed(1)}" text-anchor="start">${sgn1(v)}</text>`).join('');
+  }
+
+  const tickIx = [...new Set([0, Math.round((n - 1) / 3),
+    Math.round(2 * (n - 1) / 3), n - 1])];
+  const tick = (iso) => {
+    const d = parseISO(iso);
+    return `${d.toLocaleDateString('en-GB', { month: 'short' })} '${String(d.getFullYear()).slice(2)}`;
+  };
+  const xlabels = tickIx.map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}"
+    text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${tick(dates[i])}</text>`).join('');
+
+  const lines = selected.map((u) => `
+    <path d="${path(u.a21, y)}" fill="none" stroke="${u.color21}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${path(u.a50, y)}" fill="none" stroke="${u.color50}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    ${endDot(u.a21, y, u.color21)}${endDot(u.a50, y, u.color50)}`).join('');
+  const benchLines = benchSel.map((k) => {
+    const arr = benchData[k] || [];
+    return `<path d="${path(arr, y2)}" fill="none" stroke="${benchColor(k)}" stroke-width="1.4"
+      stroke-linecap="round" stroke-linejoin="round"/>${endDot(arr, y2, benchColor(k))}`;
+  }).join('');
+
+  const chart = `<div class="chart-wrap"><svg class="sb-chart" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Stocks breadth percent above EMA21 and EMA50">
+    ${grid}${benchAxis}${xlabels}${lines}${benchLines}
+  </svg></div>`;
+
+  const stats = selected.map((u) => `
+    <div class="sb-title" style="margin-top:4px;">
+      <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${u.color21};margin-right:3px;"></span>
+      <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${u.color50};margin-right:4px;"></span>
+      <b>${esc(u.label)}</b>${u.count != null ? ` · ${u.count} constituents` : ''}
+    </div>
+    <div class="sb-stats">
+      <div><i style="background:${u.color21}"></i><span>EMA21</span><b>${pct1(u.latest.a21)}</b></div>
+      <div><i style="background:${u.color50}"></i><span>EMA50</span><b>${pct1(u.latest.a50)}</b></div>
+    </div>`).join('');
+
+  const legendItems = [];
+  selected.forEach((u) => {
+    legendItems.push(`<span><i style="background:${u.color21}"></i>${esc(u.label)} EMA21</span>`);
+    legendItems.push(`<span><i style="background:${u.color50}"></i>${esc(u.label)} EMA50</span>`);
+  });
+  benchSel.forEach((k) => {
+    const arr = benchData[k] || [];
+    const last = [...arr].reverse().find((v) => v != null);
+    legendItems.push(`<span><i style="background:${benchColor(k)}"></i>${esc(k)} <b>${sgn1(last)}</b></span>`);
+  });
+  const legend = legendItems.length
+    ? `<div class="chart-legend">${legendItems.join('')}</div>` : '';
+
+  const pctCell = (v) => `<td class="${v == null ? '' : v >= 50 ? 'pos' : 'neg'}">${pct1(v)}</td>`;
+  const allRows = [...universes]
+    .sort((a, b) => (b.latest.a21 ?? -1) - (a.latest.a21 ?? -1))
+    .map((u) => `<tr class="${curSel.includes(u.label) ? 'sel' : ''}">
+      <td>${esc(u.label)}</td>${pctCell(u.latest.a21)}${pctCell(u.latest.a50)}
+      <td>${u.count == null ? '—' : u.count}</td></tr>`).join('');
+  const allTable = `<div class="sbt"><div class="sbt-head">All stock universes</div>
+    <table><tr><th>Index</th><th>EMA21</th><th>EMA50</th><th>Constituents</th></tr>
+    ${allRows}</table></div>`;
+
+  const uniSeg = universes.map((u) =>
+    `<button class="seg-btn${curSel.includes(u.label) ? ' on' : ''}"
+      data-act="stocks-breadth" data-v="${esc(u.label)}">${esc(u.label)}</button>`).join('');
+  const benchSeg = benchOrder.map((k) =>
+    `<button class="seg-btn${benchSel.includes(k) ? ' on' : ''}"
+      data-act="stocks-bench" data-v="${esc(k)}">${esc(k)}</button>`).join('');
+
+  return card('span2', head('Stocks breadth', sb.as_of || '') + `
+    <div class="b-sub">% of constituents above EMA21 / EMA50 · last 6 months</div>
+    <div class="sbt-head" style="margin:0 0 3px;">Stock universes</div>
+    <div class="seg sb-seg wrap">${uniSeg}</div>
+    <div class="sbt-head" style="margin:0 0 3px;">Benchmarks</div>
+    <div class="seg sb-seg wrap">${benchSeg}</div>
+    ${selected.length
+    ? `${stats}${legend}${chart}`
+    : '<div class="empty">Select at least one stock universe.</div>'}
+    ${allTable}`);
 }
 
 function sectorBreadthCard(sb) {
@@ -1190,7 +1330,8 @@ function renderPulse(s) {
   if (s.breadth) {
     parts.push(breadthCard('hk', s.breadth));
     parts.push(breadthCard('us', s.breadth));
-    parts.push(maCard(s.breadth));
+    if (s.breadth.stocks) parts.push(stocksBreadthCard(s.breadth.stocks));
+    else parts.push(maCard(s.breadth));
   }
   if (s.sector_breadth) parts.push(sectorBreadthCard(s.sector_breadth));
   if (s.econ) {
@@ -1313,6 +1454,18 @@ document.addEventListener('click', (ev) => {
     render();
   }
   else if (act === 'sector-breadth') { state.sectorBreadth = b.dataset.v; render(); }
+  else if (act === 'stocks-breadth') {
+    const v = b.dataset.v;
+    const cur = state.stocksBreadth || [];
+    state.stocksBreadth = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+    render();
+  }
+  else if (act === 'stocks-bench') {
+    const v = b.dataset.v;
+    const cur = state.stockBench || [];
+    state.stockBench = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+    render();
+  }
   else if (act === 'week') { state.newsWeek = b.dataset.v; render(); }
   else if (act === 'news-key') { state.newsKey = !state.newsKey; render(); }
   else if (act === 'news-hide5') { state.newsHide5 = !state.newsHide5; render(); }
