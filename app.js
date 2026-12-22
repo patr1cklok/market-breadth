@@ -37,7 +37,8 @@ const state = {
   themeAll: false,
   indAll: { hk: false, us: false },
   indQ: { hk: '', us: '' },
-  sectorBreadth: 'XLK',
+  sectorBreadth: ['XLK'],
+  sectorBench: [],
   stocksBreadth: ['S&P 500'],
   stockBench: [],
   newsWeek: 'this',
@@ -327,7 +328,7 @@ function maCard(b) {
     <b class="${m.latest >= 50 ? 'pos' : 'neg'}">${m.latest == null ? '—' : m.latest.toFixed(1) + '%'}</b>
     ${spark(m.points, m.latest >= 50 ? GREEN : RED, { h: 20, label: `${m.label} history` })}
   </div>`).join('');
-  return card('span2', head('Stocks breadth', '% above EMA') +
+  return card('span2', head('EMA21 / EMA50 mini charts', '% above EMA') +
     `<div class="b-sub">% of constituents above EMA21 / EMA50 · last 6 months</div>` +
     `<div class="ma-grid">${tiles}</div>`);
 }
@@ -471,34 +472,73 @@ function stocksBreadthCard(sb) {
 }
 
 function sectorBreadthCard(sb) {
-  const etf = sb.etfs.find((e) => e.ticker === state.sectorBreadth) || sb.etfs[0];
-  if (!etf) return '';
-  const n = sb.dates.length;
-  const W = 340, H = 172, L = 26, R = 8, T = 10, B = 22;
+  const dates = sb.dates || [];
+  const etfs = sb.etfs || [];
+  if (!dates.length || !etfs.length) return '';
+  const tickers = etfs.map((e) => e.ticker);
+  const curSel = (state.sectorBreadth || []).filter((v) => tickers.includes(v));
+  const selected = etfs.filter((e) => curSel.includes(e.ticker));
+  const benchOrder = sb.benchmark_order || Object.keys(sb.benchmarks || {});
+  const benchData = sb.benchmarks || {};
+  const benchColors = sb.benchmark_colors || STOCK_BENCH_FALLBACK;
+  const benchSel = (state.sectorBench || []).filter((k) =>
+    benchOrder.includes(k) && (benchData[k] || []).some((v) => v != null));
+
+  const pct1 = (v) => (v == null ? '—' : `${v.toFixed(1)}%`);
+  const sgn1 = (v) => (v == null ? '—' : `${signed(v, 1)}%`);
+  const benchColor = (k) => benchColors[k] || STOCK_BENCH_FALLBACK[k] || '#FFFFFF';
+  const PALETTE = [
+    ['#4C8BF5', '#F0B90B'], ['#00E676', '#FF5252'], ['#29B6F6', '#FF9F43'],
+    ['#AB47BC', '#FFD54F'], ['#26A69A', '#EC407A'], ['#5C6BC0', '#9CCC65'],
+    ['#00BCD4', '#FF7043'], ['#7E57C2', '#FFCA28'], ['#42A5F5', '#F06292'],
+    ['#66BB6A', '#BA68C8'], ['#8D6E63', '#4DD0E1'], ['#9575CD', '#AED581'],
+  ];
+  const colorPair = (e) => {
+    const i = Math.max(0, etfs.indexOf(e));
+    return [e.color21 || PALETTE[i % PALETTE.length][0],
+      e.color50 || PALETTE[i % PALETTE.length][1]];
+  };
+
+  const n = dates.length;
+  const hasBench = benchSel.length > 0;
+  const W = 340, H = 172, L = 28, R = hasBench ? 36 : 8, T = 10, B = 22;
   const x = (i) => L + i * (W - L - R) / Math.max(1, n - 1);
   const y = (v) => T + (100 - v) * (H - T - B) / 100;
 
-  const path = (arr) => {
+  const path = (arr, yf) => {
     let d = '', pen = false;
     arr.forEach((v, i) => {
       if (v == null) { pen = false; return; }
-      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${yf(v).toFixed(1)} `;
       pen = true;
     });
     return d;
   };
-  const endDot = (arr, color) => {
+  const endDot = (arr, yf, color) => {
     for (let i = arr.length - 1; i >= 0; i -= 1) {
       if (arr[i] == null) continue;
-      return `<circle cx="${x(i).toFixed(1)}" cy="${y(arr[i]).toFixed(1)}" r="3"
+      return `<circle cx="${x(i).toFixed(1)}" cy="${yf(arr[i]).toFixed(1)}" r="2.8"
         fill="${color}" stroke="${SURFACE}" stroke-width="1.5"/>`;
     }
     return '';
   };
 
   const grid = [0, 50, 100].map((v) => `
-    <line class="grid" x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}"/>
-    <text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join('');
+    <line class="grid" x1="${L}" y1="${y(v).toFixed(1)}" x2="${W - R}" y2="${y(v).toFixed(1)}"/>
+    <text x="${L - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${v}</text>`).join('');
+
+  let benchAxis = '';
+  let y2 = null;
+  if (hasBench) {
+    const vals2 = benchSel.flatMap((k) => (benchData[k] || []).filter((v) => v != null));
+    let lo = Math.min(...vals2), hi = Math.max(...vals2);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+    y2 = (v) => T + (hi - v) * (H - T - B) / (hi - lo);
+    const mid = (lo + hi) / 2;
+    benchAxis = [hi, mid, lo].map((v) =>
+      `<text x="${W - R + 4}" y="${(y2(v) + 3).toFixed(1)}" text-anchor="start">${sgn1(v)}</text>`).join('');
+  }
 
   const tickIx = [...new Set([0, Math.round((n - 1) / 3),
     Math.round(2 * (n - 1) / 3), n - 1])];
@@ -507,58 +547,90 @@ function sectorBreadthCard(sb) {
     return `${d.toLocaleDateString('en-GB', { month: 'short' })} '${String(d.getFullYear()).slice(2)}`;
   };
   const xlabels = tickIx.map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}"
-    text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${tick(sb.dates[i])}</text>`).join('');
+    text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${tick(dates[i])}</text>`).join('');
+
+  const lines = selected.map((e) => {
+    const [c21, c50] = colorPair(e);
+    return `<path d="${path(e.a21 || [], y)}" fill="none" stroke="${c21}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${path(e.a50 || [], y)}" fill="none" stroke="${c50}" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    ${endDot(e.a21 || [], y, c21)}${endDot(e.a50 || [], y, c50)}`;
+  }).join('');
+  const benchLines = benchSel.map((k) => {
+    const arr = benchData[k] || [];
+    return `<path d="${path(arr, y2)}" fill="none" stroke="${benchColor(k)}" stroke-width="1.4"
+      stroke-linecap="round" stroke-linejoin="round"/>${endDot(arr, y2, benchColor(k))}`;
+  }).join('');
 
   const chart = `<div class="chart-wrap"><svg class="sb-chart" viewBox="0 0 ${W} ${H}" role="img"
-      aria-label="${esc(etf.name)} percent of holdings above EMA21 and EMA50, last ${n} sessions">
-    ${grid}${xlabels}
-    <path d="${path(etf.a21)}" fill="none" stroke="${BLUE}" stroke-width="2"
-      stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="${path(etf.a50)}" fill="none" stroke="${AMBER}" stroke-width="2"
-      stroke-linecap="round" stroke-linejoin="round"/>
-    ${endDot(etf.a21, BLUE)}${endDot(etf.a50, AMBER)}
+      aria-label="Sector ETF breadth percent above EMA21 and EMA50">
+    ${grid}${benchAxis}${xlabels}${lines}${benchLines}
   </svg></div>`;
 
-  const step = Math.max(1, Math.floor(n / 12));
-  const idx = [];
-  for (let i = 0; i < n; i += step) idx.push(i);
-  if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
-  const table = idx.map((i) => `<tr><td>${sb.dates[i]}</td>
-    <td>${etf.a21[i] == null ? '—' : etf.a21[i].toFixed(1) + '%'}</td>
-    <td>${etf.a50[i] == null ? '—' : etf.a50[i].toFixed(1) + '%'}</td></tr>`).join('');
+  const stats = selected.map((e) => {
+    const [c21, c50] = colorPair(e);
+    const name = (e.name || '').split(' | ').pop() || '';
+    return `<div class="sb-title" style="margin-top:4px;">
+      <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c21};margin-right:3px;"></span>
+      <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c50};margin-right:4px;"></span>
+      <b>${esc(e.ticker)}</b> · ${esc(name)}
+    </div>
+    <div class="sb-stats">
+      <div><i style="background:${c21}"></i><span>EMA21</span><b>${pct1(e.latest.a21)}</b></div>
+      <div><i style="background:${c50}"></i><span>EMA50</span><b>${pct1(e.latest.a50)}</b></div>
+      <div><span>Holdings</span><b>${e.covered}/${e.count}</b></div>
+    </div>`;
+  }).join('');
 
-  const pct1 = (v) => (v == null ? '—' : v.toFixed(1) + '%');
-  const srcCls = etf.source === 'SSGA' ? '' : ' warn';
-  const meta = `${etf.covered} of ${etf.count} holdings · ${etf.source}`
-    + (sb.holdings_as_of ? ` · as of ${sb.holdings_as_of}` : '');
+  const legendItems = [];
+  selected.forEach((e) => {
+    const [c21, c50] = colorPair(e);
+    legendItems.push(`<span><i style="background:${c21}"></i>${esc(e.ticker)} EMA21</span>`);
+    legendItems.push(`<span><i style="background:${c50}"></i>${esc(e.ticker)} EMA50</span>`);
+  });
+  benchSel.forEach((k) => {
+    const arr = benchData[k] || [];
+    const last = [...arr].reverse().find((v) => v != null);
+    legendItems.push(`<span><i style="background:${benchColor(k)}"></i>${esc(k)} <b>${sgn1(last)}</b></span>`);
+  });
+  const legend = legendItems.length
+    ? `<div class="chart-legend">${legendItems.join('')}</div>` : '';
 
-  const allRows = [...sb.etfs]
+  const pctCell = (v) => `<td class="${v == null ? '' : v >= 50 ? 'pos' : 'neg'}">${pct1(v)}</td>`;
+  const allRows = [...etfs]
     .sort((a, b) => (b.latest.a21 ?? -1) - (a.latest.a21 ?? -1))
-    .map((e) => `<tr class="${e.ticker === etf.ticker ? 'sel' : ''}">
-      <td>${esc(e.ticker)}</td>
-      <td class="${e.latest.a21 == null ? '' : e.latest.a21 >= 50 ? 'pos' : 'neg'}">${pct1(e.latest.a21)}</td>
-      <td class="${e.latest.a50 == null ? '' : e.latest.a50 >= 50 ? 'pos' : 'neg'}">${pct1(e.latest.a50)}</td>
+    .map((e) => `<tr class="${curSel.includes(e.ticker) ? 'sel' : ''}">
+      <td>${esc(e.ticker)}</td>${pctCell(e.latest.a21)}${pctCell(e.latest.a50)}
       <td>${e.covered}/${e.count}</td></tr>`).join('');
   const allTable = `<div class="sbt"><div class="sbt-head">All sectors</div>
     <table><tr><th>ETF</th><th>EMA21</th><th>EMA50</th><th>Holdings</th></tr>
     ${allRows}</table></div>`;
 
-  const seg = sb.etfs.map((e) =>
-    `<button class="seg-btn${e.ticker === etf.ticker ? ' on' : ''}"
-      data-act="sector-breadth" data-v="${e.ticker}">${e.ticker}</button>`).join('');
+  const uniSeg = etfs.map((e) =>
+    `<button class="seg-btn${curSel.includes(e.ticker) ? ' on' : ''}"
+      data-act="sector-breadth" data-v="${esc(e.ticker)}">${esc(e.ticker)}</button>`).join('');
+  const benchSeg = benchOrder.map((k) =>
+    `<button class="seg-btn${benchSel.includes(k) ? ' on' : ''}"
+      data-act="sector-bench" data-v="${esc(k)}">${esc(k)}</button>`).join('');
 
-  return card('span2', head('Sector ETF breadth', sb.as_of) + `
-    <div class="seg sb-seg">${seg}</div>
-    <div class="sb-title"><b>${esc(etf.ticker)}</b> · ${esc((etf.name.split(' | ')[1] || ''))}</div>
-    <div class="sb-stats">
-      <div><i style="background:${BLUE}"></i><span>EMA21</span><b>${pct1(etf.latest.a21)}</b></div>
-      <div><i style="background:${AMBER}"></i><span>EMA50</span><b>${pct1(etf.latest.a50)}</b></div>
-    </div>
-    ${chart}
-    <div class="sb-meta${srcCls}">Equal-weight % of holdings above each EMA · ${esc(meta)}</div>
-    ${allTable}
-    <details class="tv"><summary>Weekly values</summary><div class="tv-scroll"><table>
-      <tr><th>Date</th><th>EMA21</th><th>EMA50</th></tr>${table}</table></div></details>`);
+  const sources = [...new Set(selected.map((e) => e.source))].join(', ') || '—';
+  let note = `Equal-weight % of holdings above each EMA · ${sources}`;
+  if (sb.holdings_as_of) note += ` · holdings as of ${sb.holdings_as_of}`;
+  if (sb.as_of) note += ` · prices ${sb.as_of}`;
+  const warn = selected.some((e) => e.source !== 'SSGA');
+
+  return card('span2', head('Sector ETF breadth', sb.as_of || '') + `
+    <div class="b-sub">Equal-weight % of holdings above EMA21 / EMA50 · last ${n} sessions</div>
+    <div class="sbt-head" style="margin:0 0 3px;">Sector ETFs</div>
+    <div class="seg sb-seg wrap">${uniSeg}</div>
+    <div class="sbt-head" style="margin:0 0 3px;">Benchmarks</div>
+    <div class="seg sb-seg wrap">${benchSeg}</div>
+    ${selected.length
+    ? `${stats}${legend}${chart}`
+    : '<div class="empty">Select at least one sector ETF.</div>'}
+    <div class="sb-meta${warn ? ' warn' : ''}">${esc(note)}</div>
+    ${allTable}`);
 }
 
 function econCard(e) {
@@ -1330,8 +1402,8 @@ function renderPulse(s) {
   if (s.breadth) {
     parts.push(breadthCard('hk', s.breadth));
     parts.push(breadthCard('us', s.breadth));
+    if (s.breadth.ma) parts.push(maCard(s.breadth));
     if (s.breadth.stocks) parts.push(stocksBreadthCard(s.breadth.stocks));
-    else parts.push(maCard(s.breadth));
   }
   if (s.sector_breadth) parts.push(sectorBreadthCard(s.sector_breadth));
   if (s.econ) {
@@ -1453,7 +1525,18 @@ document.addEventListener('click', (ev) => {
     state.indAll[m] = !state.indAll[m];
     render();
   }
-  else if (act === 'sector-breadth') { state.sectorBreadth = b.dataset.v; render(); }
+  else if (act === 'sector-breadth') {
+    const v = b.dataset.v;
+    const cur = state.sectorBreadth || [];
+    state.sectorBreadth = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+    render();
+  }
+  else if (act === 'sector-bench') {
+    const v = b.dataset.v;
+    const cur = state.sectorBench || [];
+    state.sectorBench = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+    render();
+  }
   else if (act === 'stocks-breadth') {
     const v = b.dataset.v;
     const cur = state.stocksBreadth || [];
